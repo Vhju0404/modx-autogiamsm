@@ -1,0 +1,33 @@
+# Dữ liệu tài khoản, mật khẩu, proxy, token cá nhân — TUYỆT ĐỐI KHÔNG COMMIT
+data/
+.vault.key
+*.vault.key
+*.vault
+*.enc
+*.key
+*.log
+*.tmp
+
+# Thư mục client game gốc — phân phối qua pack_release.bat, không đẩy vào Git
+game/
+
+# Bản WinForms cũ & rác IDE (chỉ giữ local nếu cần)
+src/
+publish/
+tests/
+.vs/
+AutoGiamSM.sln
+*.user
+*.suo
+
+# File build, backup & đóng gói
+release/
+*.zip
+*.exe
+*.exe~
+*.syso
+*.pdb
+bin/
+obj/
+client/AssemblyCSharp/bin/
+client/AssemblyCSharp/obj/

@@ -1,0 +1,40 @@
+=====================================================================
+  HUONG DAN SU DUNG - AUTO GIAM SUC MANH 24/7 (MOD X - H TEAM)
+=====================================================================
+
+1. KHOI CHAY NHANH
+- Giai nen file ZIP vao thu muc rieng (tranh duong dan qua dai).
+- Chay file AutoGiamSM.exe -> Web UI tu mo tai http://127.0.0.1:20312.
+- Neu lo tat trinh duyet, bam dup bieu tuong o khay he thong (System Tray).
+
+2. NHAP TAI KHOAN & PHAN VAI TRO
+- Vai tro "Acc Kep": dan Namek hoi sinh tuan tu (toi da 14 acc) hoac acc mo neo giu khu.
+- Vai tro "Giam SM": acc can giam suc manh (co the dat Moc SM dung rieng, 0 = giam lien tuc).
+- Bam "Dan List" tren bang de dan nhanh moi dong 1 acc:
+    taikhoan|matkhau|sv7
+    taikhoan|matkhau|sv7|ip:port:user:pass
+- Co nut chon nhanh: Chon Kep, Chon Giam, Doi SV, Xoa Proxy.
+
+3. CHON CHE DO & LAY TOA DO
+- Che do 1 (Namek HS): chet nam im cho dan Acc Kep hoi sinh tuan tu.
+- Che do 2 (Yardat 1 HP): chet ve nha giu 1 HP (khong an dui ga), tu mac Yardat & tele lai khu.
+- Cho nhan vat dung dung vi tri -> bam "Lay TD Kep" va "Lay TD Giam".
+
+4. CAI DAT 24/7 - VPS - AUTO CAPTCHA - PROXY - SERVER
+- Tab Acc Kep: tu an dau, tu xin dau bang khi <= 2 dau, tu ne Boss/PK 40s.
+- Tab Acc Giam SM: tu nhat vang roi, ap sat quai (khong danh), tu ve nha neu mat Kep qua N giay.
+- Tab VPS & Proxy: Headless (-batchmode -nographics), Man hinh den, Giam do hoa, Max Tabs,
+  Tu dong tab khi bao tri & do bat tay NRO moi 60s, Check Proxy Live/Die + gan theo acc da tick.
+- Tab Captcha - SV - Tele:
+  + Auto Captcha mac dinh dung https://antibug.online/api/solve-text (hoac URL/Key tuy chinh)
+    co nut Kiem tra Key khong ton luot.
+  + Telegram canh bao khi dat moc SM, bao tri, loi dang nhap, loi Captcha.
+  + Quan ly 21 cum Server NRO chuan Teamobi + them/sua/xoa IP:Port tuy chinh.
+
+5. LENH CHAT NHANH TRONG GAME
+- gsm / gsm on / gsm off : bat/tat auto
+- hud                    : an/hien HUD
+- yardat                 : mac cai trang Yardat
+- tdg 2.0                : chinh toc do game (1.0 - 3.0)
+- gsmmap 92              : di chuyen toi map chi dinh
+=====================================================================
