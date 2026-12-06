@@ -1,0 +1,8 @@
+MOD X - H-TEAM: AUTO GIAM SUC MANH v2.5.0 (CLEAN-ROOM HYBRID)
+==============================================================
+1. Mo AutoGiamSM.exe -> Giao dien QLTK tu mo tai http://127.0.0.1:20312
+2. Them 14 Acc Kep (Namek) + 1 Acc Giam SM, chon Map Tuong Lai & Khu co dinh.
+3. Bam "Bat Dau" -> Chon 1 trong 2 che do:
+   [1] Chay hien tab (.NET 10 Native - nhe ~25-45MB/tab, de lay toa do X,Y)
+   [2] Chay an tab (Rust Multi-Session - ~1MB/acc, 0 cua so, sieu nhe VPS)
+4. Ho tro & Proxy sach: https://antibug.online | Zalo: 0961 114 489

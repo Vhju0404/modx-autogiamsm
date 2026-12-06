@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Auto Giảm Sức Mạnh — QLTK</title>
+  <link rel="icon" href="/favicon.ico" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-wrap">
+    <!-- Header có Logo H-TEAM + Chỉnh nhanh Tốc độ + 3 nút Cài Đặt riêng -->
+    <header class="topbar">
+      <div class="brand">
+        <img src="/logo.png" alt="Logo" class="brand-logo" />
+        <div class="brand-info">
+          <div class="brand-title">Auto Giảm Sức Mạnh <span class="brand-sub">QLTK • 14 Acc Kẹp + 1 Giảm SM</span></div>
+          <div class="brand-meta" id="headerMeta">Map M92 · Khu 5 • IPC 20311</div>
+        </div>
+      </div>
+      <div class="top-tools">
+        <label class="speed-box" title="Tốc độ chạy game (Time.timeScale)">
+          <span>Tốc độ</span>
+          <select id="qSpeed">
+            <option value="1">1.0x</option>
+            <option value="1.5">1.5x</option>
+            <option value="2">2.0x</option>
+            <option value="2.5">2.5x</option>
+            <option value="3">3.0x</option>
+          </select>
+        </label>
+        <button class="btn btn-sm" id="btnPrivacy" title="Che tài khoản, nhân vật, proxy, log và tiêu đề cửa sổ game">👁 Che TK</button>
+        <button class="btn btn-sm" id="btnTopKep">Acc Kẹp</button>
+        <button class="btn btn-sm" id="btnTopVictim">Giảm SM</button>
+        <button class="btn btn-sm" id="btnTopSys">VPS &amp; Proxy</button>
+        <button class="btn btn-sm" id="btnTopExtra">Captcha · SV</button>
+        <button class="btn btn-sm btn-rose" id="btnShutdown" title="Tắt toàn bộ game và thoát QLTK khỏi khay hệ thống">Tắt Tool</button>
+      </div>
+    </header>
+    <div class="maint-banner hidden" id="maintBanner"></div>
+
+    <div class="shell">
+      <div class="left-col">
+        <!-- KPI chỉ tính cho Acc Giảm SM -->
+        <div class="kpi-row">
+          <div class="kpi-card kpi-blue">
+            <div class="kpi-head">
+              <span class="kpi-title" id="kpiSmTitle">SM HIỆN TẠI (ACC GIẢM SM)</span>
+              <span class="kpi-pill pill-blue" id="kpiRunning">Đang chạy: 0/0</span>
+            </div>
+            <div class="kpi-val" id="kpiCurrentSm">0</div>
+            <div class="kpi-meta" id="kpiCurrentMeta">Chưa có dữ liệu Acc Giảm SM</div>
+          </div>
+          <div class="kpi-card kpi-red">
+            <div class="kpi-head">
+              <span class="kpi-title">SM ĐANG GIẢM</span>
+              <span class="kpi-pill pill-red" id="kpiReached">Đạt mốc: 0 acc</span>
+            </div>
+            <div class="kpi-val val-red" id="kpiReducedSm">0</div>
+            <div class="kpi-meta" id="kpiReducedMeta">0 lượt chết • 0/phút</div>
+          </div>
+        </div>
+
+        <!-- Thanh chỉnh nhanh Map TL + Khu cố định + Get tọa độ riêng cho 2 vai trò -->
+        <div class="spot-bar">
+          <div class="spot-group">
+            <span class="spot-lbl">Map TL</span>
+            <select id="qMap" class="spot-map"></select>
+            <span class="spot-lbl">Khu</span>
+            <input id="qZone" type="number" min="0" max="200" class="spot-zone" />
+            <select id="qMode" class="spot-mode" title="Chọn 1 trong 2 chế độ giảm SM">
+              <option value="kep_revive">1. Giảm bằng Namek HS</option>
+              <option value="home_tele">2. Giảm bằng Yardat (1 HP)</option>
+            </select>
+            <button class="btn btn-mini btn-teal" id="btnApplyMapZone">Áp dụng</button>
+          </div>
+          <div class="spot-group">
+            <span class="spot-tag tag-kep">Kẹp: <b id="lblKepCoord">Chưa đặt</b></span>
+            <button class="btn btn-mini" id="btnGetKepCoord" title="Lấy tọa độ đứng hiện tại từ 1 Acc Kẹp đang trong game">Lấy TĐ Kẹp</button>
+            <span class="spot-tag tag-vic">Giảm: <b id="lblVicCoord">Chưa đặt</b></span>
+            <button class="btn btn-mini" id="btnGetVicCoord" title="Lấy tọa độ đứng hiện tại từ Acc Giảm SM đang trong game">Lấy TĐ Giảm</button>
+          </div>
+        </div>
+
+        <!-- Thanh Thông Số Nhân Vật live của acc đang chọn -->
+        <div class="char-bar" id="charStatsBar">
+          <span class="muted">Thông số nhân vật: chọn 1 tài khoản đang chạy trong bảng để xem chi tiết HP · KI · SM · TN · SĐ · Giáp · CM · Yardat.</span>
+        </div>
+
+        <div class="card grid-card">
+          <div class="card-head">
+            <div class="bulk-bar">
+              <span>Danh Sách Tài Khoản</span>
+              <span class="badge" id="accCountBadge">0 tài khoản</span>
+            </div>
+            <div class="bulk-bar">
+              <button class="btn-mini" id="btnSelKep" title="Tick chọn tất cả Acc Kẹp">Chọn Kẹp</button>
+              <button class="btn-mini" id="btnSelVic" title="Tick chọn tất cả Acc Giảm SM">Chọn Giảm</button>
+              <button class="btn-mini btn-teal" id="btnPasteAcc" title="Dán nhanh danh sách tài khoản trực tiếp">Dán List</button>
+              <button class="btn-mini" id="btnBulkSv" title="Đổi máy chủ cho các acc đã tick sang Server đang chọn ở form">Đổi SV</button>
+              <button class="btn-mini" id="btnBulkClearPrx" title="Gỡ Proxy khỏi các acc đã tick">Xóa Proxy</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table id="accTable">
+              <thead>
+                <tr>
+                  <th class="c-chk"><input type="checkbox" id="chkAll" /></th>
+                  <th class="c-stt">STT</th>
+                  <th>Tài khoản</th>
+                  <th>Nhân vật</th>
+                  <th class="c-role">Vai trò</th>
+                  <th>Máy chủ</th>
+                  <th class="c-map">Map / Khu</th>
+                  <th class="c-num">HP</th>
+                  <th class="c-num">SM hiện tại</th>
+                  <th class="c-num">SM giảm</th>
+                  <th class="c-ram">RAM</th>
+                  <th>Trạng thái</th>
+                  <th class="c-auto">Auto</th>
+                  <th class="c-eye">Tab</th>
+                </tr>
+              </thead>
+              <tbody id="accBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="right-col">
+        <div class="card">
+          <div class="card-head">
+            <span>Nhập &amp; Cấu Hình Tài Khoản</span>
+            <button class="btn-mini" id="btnClearForm" title="Xóa trắng form">Mới</button>
+          </div>
+          <div class="card-body form-grid">
+            <input type="hidden" id="fId" />
+            <label>Username</label><input id="fUser" type="text" autocomplete="off" />
+            <label>Password</label><input id="fPass" type="password" placeholder="Để trống khi sửa nếu giữ MK cũ" />
+            <label>Server</label><select id="fServer"></select>
+            <label>Vai trò</label>
+            <select id="fRole">
+              <option value="kep">Acc Kẹp (Namek hồi sinh tuần tự)</option>
+              <option value="victim">Giảm SM (đứng im cho quái cắn)</option>
+            </select>
+            <label class="chk-lbl"><input type="checkbox" id="fUseProxy" /> Proxy</label>
+            <input id="fProxy" type="text" placeholder="ip:port hoặc ip:port:u:p" disabled />
+            <label id="lblTargetPower">Mốc SM</label>
+            <input id="fTargetPower" type="text" placeholder="0 = giảm liên tục" />
+          </div>
+          <div class="btn-row4">
+            <button class="btn btn-teal" id="btnAdd">Thêm</button>
+            <button class="btn" id="btnEdit">Sửa</button>
+            <button class="btn" id="btnDel">Xóa</button>
+            <button class="btn" id="btnImport" title="Nhập danh sách acc từ file .txt theo đúng Vai trò đang chọn ở trên">Thêm File</button>
+            <input type="file" id="fileImport" accept=".txt" hidden />
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><span>Điều Khiển</span></div>
+          <div class="card-body ctrl-grid">
+            <button class="btn btn-blue" id="btnStart">Bắt Đầu</button>
+            <button class="btn btn-rose" id="btnStop">Kết Thúc</button>
+            <button class="btn" id="btnShowWin">Hiện Tab</button>
+            <button class="btn" id="btnHideWin">Ẩn Tab</button>
+            <button class="btn" id="btnTile">Xếp Lưới</button>
+            <button class="btn btn-amber" id="btnReset">RESET</button>
+          </div>
+        </div>
+
+        <div class="card log-card">
+          <div class="card-head">
+            <span>Nhật Ký Hoạt Động</span>
+            <button class="btn-mini" id="btnClearLog">Xóa</button>
+          </div>
+          <div class="log-box" id="logBox"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Chọn Chế Độ Chạy (Hiện Tab .NET 10 / Ẩn Tab Rust Swarm) -->
+  <div class="modal-backdrop hidden" id="runModeModal">
+    <div class="modal" style="width:480px">
+      <div class="card-head">
+        <span>Chọn Chế Độ Khởi Chạy</span>
+        <button class="btn-mini" id="btnCloseRunMode">Đóng</button>
+      </div>
+      <div class="modal-body" style="min-height:auto;display:flex;flex-direction:column;gap:10px">
+        <div class="note-box">Chọn kiểu chạy cho <b id="runModeCount">toàn bộ</b> tài khoản (Hỗ trợ kiến trúc Lai v2.5.0):</div>
+        <button class="btn btn-blue" id="btnRunVisible" style="padding:10px 12px;text-align:left;line-height:1.4">
+          <b>[1] 👁 Chạy hiện tab (.NET 10 Native)</b><br/>
+          <span style="font-size:11.5px;opacity:0.9">Mở cửa sổ game nhẹ ~25-45MB/tab — dễ lấy tọa độ X,Y và theo dõi trực tiếp.</span>
+        </button>
+        <button class="btn btn-teal" id="btnRunHeadless" style="padding:10px 12px;text-align:left;line-height:1.4">
+          <b>[2] 👻 Chạy ẩn tab (Rust Multi-Session ~1MB/acc)</b><br/>
+          <span style="font-size:11.5px;opacity:0.9">Gộp toàn bộ 14 Acc Kẹp + Acc Giảm SM vào 1 tiến trình Rust IOCP (0 cửa sổ, siêu nhẹ VPS).</span>
+        </button>
+      </div>
+      <div class="modal-foot">
+        <div class="spacer"></div>
+        <button class="btn" id="btnCancelRunMode">Hủy</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Dán Nhanh Danh Sách Tài Khoản -->
+  <div class="modal-backdrop hidden" id="pasteModal">
+    <div class="modal" style="width:520px">
+      <div class="card-head">
+        <span>Dán Nhanh Danh Sách Tài Khoản</span>
+        <button class="btn-mini" id="btnClosePaste">Đóng</button>
+      </div>
+      <div class="modal-body" style="min-height:auto;display:flex;flex-direction:column;gap:8px">
+        <div class="note-box">Mỗi dòng 1 acc dạng: <b>user|pass|sv7</b> hoặc <b>user|pass|sv7|ip:port:u:p</b> (nhập theo Vai trò đang chọn bên phải).</div>
+        <textarea id="txtPasteAcc" rows="8" placeholder="acc1|matkhau1|sv7&#10;acc2|matkhau2|sv7|1.2.3.4:8080:u:p"></textarea>
+      </div>
+      <div class="modal-foot">
+        <div class="spacer"></div>
+        <button class="btn" id="btnCancelPaste">Hủy</button>
+        <button class="btn btn-teal" id="btnConfirmPaste">Nhập Ngay</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Cài Đặt 4 Tab: Acc Kẹp | Acc Giảm SM | VPS & Proxy | Captcha · Server · Tele -->
+  <div class="modal-backdrop hidden" id="settingsModal">
+    <div class="modal">
+      <div class="card-head">
+        <span>Cài Đặt Riêng Từng Vai Trò · VPS · Captcha · Server</span>
+        <button class="btn-mini" id="btnCloseModal">Đóng</button>
+      </div>
+      <div class="tab-bar tab-bar4">
+        <button class="tab-btn active" data-tab="kep">Acc Kẹp (14 Namek)</button>
+        <button class="tab-btn" data-tab="victim">Acc Giảm SM</button>
+        <button class="tab-btn" data-tab="system">VPS &amp; Proxy</button>
+        <button class="tab-btn" data-tab="extra">Captcha · SV · Tele</button>
+      </div>
+
+      <div class="modal-body">
+        <!-- TAB 1: ACC KẸP -->
+        <div class="tab-pane active" id="pane-kep">
+          <div class="note-box">14 Acc Kẹp cùng dồn vào đúng Map TL + Khu chỉ định, tự hồi sinh tuần tự cho Acc Giảm SM (không spam trùng cooldown). Chết hoặc MKN tự login lại và goback.</div>
+          <div class="set-grid">
+            <label>Map Tương Lai</label><select id="sTargetMap"></select>
+            <label>Khu chỉ định</label><input id="sTargetZone" type="number" min="0" max="200" />
+            <label>Tọa độ Kẹp (X, Y)</label>
+            <div class="coord-pair">
+              <input id="sKepX" type="number" min="0" placeholder="X" />
+              <input id="sKepY" type="number" min="0" placeholder="Y" />
+              <button class="btn btn-mini btn-blue" id="btnModalGetKep" type="button">Lấy TĐ</button>
+            </div>
+            <label>Chống MKN (AFK)</label>
+            <select id="sKepAntiAfk">
+              <option value="wiggle">Nhích qua lại nhẹ quanh chỗ đứng</option>
+              <option value="jump">Nhảy lên xuống nhẹ tại chỗ</option>
+              <option value="none">Tắt (đứng yên)</option>
+            </select>
+          </div>
+          <div class="chk-grid">
+            <label><input type="checkbox" id="sKepAutoBean" /> Tự ăn đậu khi HP/KI &lt; 25% &amp; hồi phục tại nhà</label>
+            <label><input type="checkbox" id="sKepAskBean" /> Tự xin đậu bang định kỳ khi Acc Kẹp còn ≤ 2 đậu</label>
+            <label><input type="checkbox" id="sBossDodge" /> Tự né Boss / PK thù địch tại khu cố định (tạm sang khu khác 40s rồi quay lại)</label>
+            <label><input type="checkbox" id="sKepYardat" /> Có Yardat thì tự mặc + kết bạn tele goback</label>
+            <label><input type="checkbox" id="sKepFastFuture" /> Qua nhanh tàu TL cho Acc Kẹp (Tốn 1 ngọc)</label>
+          </div>
+        </div>
+
+        <!-- TAB 2: ACC GIẢM SM -->
+        <div class="tab-pane" id="pane-victim">
+          <div class="note-box">2 chế độ tách biệt — <b>KHÔNG đánh quái</b> &amp; tự nhặt lại vàng rơi:<br/>• <b>1. Giảm bằng Namek HS:</b> chết nằm im tại chỗ chờ 14 Acc Kẹp hồi sinh tuần tự.<br/>• <b>2. Giảm bằng Yardat:</b> chết về nhà <b>giữ 1 HP (KHÔNG ăn đùi gà)</b> rồi tele Yardat sang khu lại ngay!</div>
+          <div class="set-grid">
+            <label>Chế độ giảm SM</label>
+            <select id="sVictimMode" class="span3">
+              <option value="kep_revive">1. Giảm bằng Namek hồi sinh (chết nằm im tại chỗ)</option>
+              <option value="home_tele">2. Giảm bằng Yardat (về nhà giữ 1 HP, không ăn đùi gà → tele lại)</option>
+            </select>
+            <label>Mốc SM dừng chung</label><input id="sTargetPower" type="text" placeholder="0 = giảm liên tục" />
+            <label>Tọa độ đứng (X, Y)</label>
+            <div class="coord-pair">
+              <input id="sVicX" type="number" min="0" placeholder="X" />
+              <input id="sVicY" type="number" min="0" placeholder="Y" />
+              <button class="btn btn-mini btn-blue" id="btnModalGetVic" type="button">Lấy TĐ</button>
+            </div>
+            <label>Về nhà nếu mất Kẹp (s)</label>
+            <input id="sVicFallback" type="number" min="0" max="600" title="Chế độ Namek HS: nếu không còn Kẹp nào trực quá số giây này thì tự về nhà goback (0 = tắt)" />
+          </div>
+          <div class="chk-grid">
+            <label><input type="checkbox" id="sVicYardat" /> Có cải trang Yardat thì tự mặc + tự kết bạn toàn dàn Kẹp &amp; tele đa mỏ neo</label>
+            <label><input type="checkbox" id="sVicPickGold" /> Tự nhặt lại vàng rơi khi quay lại / hồi sinh</label>
+            <label><input type="checkbox" id="sVicHugMob" /> Tự chạy áp sát quái gần nhất cho quái cắn (KHÔNG đánh quái)</label>
+            <label><input type="checkbox" id="sUseCapsule" /> Ưu tiên Capsule VIP / Thường khi goback</label>
+            <label><input type="checkbox" id="sFastFuture" /> Qua nhanh tàu TL cho Acc Giảm SM (Tốn 1 ngọc)</label>
+          </div>
+        </div>
+
+        <!-- TAB 3: VPS & PROXY -->
+        <div class="tab-pane" id="pane-system">
+          <div class="set-grid">
+            <label>Tốc độ game</label>
+            <select id="sGameSpeed">
+              <option value="1">1.0x (Mặc định)</option>
+              <option value="1.5">1.5x (Mượt)</option>
+              <option value="2">2.0x (Khuyên dùng)</option>
+              <option value="2.5">2.5x (Nhanh)</option>
+              <option value="3">3.0x (Tối đa)</option>
+            </select>
+            <label>Giới hạn FPS</label><input id="sFps" type="number" min="5" max="60" />
+            <label>Size tab (Rộng × Cao)</label>
+            <div class="pair"><input id="sWinW" type="number" min="320" max="1920" /><input id="sWinH" type="number" min="240" max="1080" /></div>
+            <label>Chọn nhanh size</label>
+            <div class="preset-row">
+              <button class="btn btn-mini" type="button" data-size="360x240">360×240</button>
+              <button class="btn btn-mini" type="button" data-size="480x320">480×320</button>
+              <button class="btn btn-mini" type="button" data-size="640x400">640×400</button>
+            </div>
+            <label>Mở tab cách (ms)</label><input id="sStagger" type="number" min="200" max="30000" />
+            <label>Trễ chuyển map (ms)</label><input id="sMapDelay" type="number" min="100" max="5000" />
+            <label>Max Tabs (0 = ∞)</label><input id="sMaxTabs" type="number" min="0" max="100" />
+            <label>Đường dẫn Game</label><input id="sExePath" type="text" />
+          </div>
+          <div class="chk-grid chk-grid2">
+            <label><input type="checkbox" id="sHeadless" /> Mặc định chạy ẩn tab (Rust Multi-Session ~1MB/acc)</label>
+            <label><input type="checkbox" id="sBlackScreen" /> Màn hình đen (cắt render giảm CPU/GPU)</label>
+            <label><input type="checkbox" id="sReduceGfx" /> Giảm đồ họa khi tab chạy nền</label>
+            <label><input type="checkbox" id="sAutoMaint" /> Tự đóng tab khi bảo trì &amp; dò NRO 60s</label>
+            <label><input type="checkbox" id="sAutoTile" /> Tự xếp lưới khi mở/đổi size tab</label>
+            <label><input type="checkbox" id="sShowHud" /> Hiện HUD thông số trong game</label>
+            <label><input type="checkbox" id="sAutoRestart" /> Tự mở lại khi văng / treo (&gt;45s)</label>
+            <label><input type="checkbox" id="sDarkTheme" /> Giao diện tối dịu chống chói</label>
+          </div>
+          <div class="proxy-box">
+            <div class="proxy-head">
+              <span>Proxy (mỗi dòng 1 proxy — hỗ trợ HTTP / SOCKS5)</span>
+              <div class="bulk-bar">
+                <button class="btn-mini btn-amber" id="btnCheckProxy" type="button">Check Live/Die</button>
+                <button class="btn-mini btn-teal" id="btnAssignProxySel" type="button">Gán acc đã tick</button>
+                <button class="btn-mini btn-blue" id="btnAssignProxy" type="button">Gán tất cả</button>
+              </div>
+            </div>
+            <textarea id="sProxyLines" rows="3" placeholder="ip:port hoặc ip:port:user:pass hoặc socks5://u:p@ip:port"></textarea>
+            <div class="cap-status muted" id="proxyCheckResult"></div>
+          </div>
+        </div>
+
+        <!-- TAB 4: CAPTCHA · SERVER · TELEGRAM -->
+        <div class="tab-pane" id="pane-extra">
+          <div class="sub-card">
+            <div class="sub-head">
+              <label class="chk-lbl"><input type="checkbox" id="sAutoCaptcha" /> <b>Tự giải Captcha 24/7</b></label>
+              <button class="btn-mini btn-blue" id="btnCheckCaptcha" type="button">Kiểm tra Key</button>
+            </div>
+            <div class="set-grid">
+              <label>Link API Captcha</label>
+              <input id="sCapUrl" type="text" class="span3" placeholder="Để trống dùng mặc định: https://antibug.online/api/solve-text" />
+              <label>API Key</label>
+              <input id="sCapKey" type="password" class="span3" placeholder="Nhập API Key Captcha (nếu server yêu cầu)" />
+            </div>
+            <div class="cap-status muted" id="capCheckStatus">Mặc định dùng https://antibug.online/api/solve-text (hỗ trợ cả URL tùy chỉnh).</div>
+          </div>
+
+          <div class="sub-card">
+            <div class="sub-head">
+              <label class="chk-lbl"><input type="checkbox" id="sTeleOn" /> <b>Cảnh báo Telegram</b> (Đạt mốc SM · Bảo trì · Lỗi TK · Captcha)</label>
+              <button class="btn-mini btn-teal" id="btnTestTele" type="button">Test gửi</button>
+            </div>
+            <div class="set-grid">
+              <label>Bot Token</label><input id="sTeleToken" type="password" placeholder="123456:ABC..." />
+              <label>Chat ID</label><input id="sTeleChat" type="text" placeholder="-100... hoặc user ID" />
+            </div>
+          </div>
+
+          <div class="sub-card">
+            <div class="sub-head">
+              <b>Quản lý Máy chủ NRO (21 cụm chuẩn + Tùy chỉnh)</b>
+              <button class="btn-mini" id="btnResetServers" type="button">Khôi phục 21 SV gốc</button>
+            </div>
+            <div class="sv-form">
+              <input id="svEditId" type="text" placeholder="ID (vd: sv16)" />
+              <input id="svEditName" type="text" placeholder="Tên (vd: Vũ Trụ 16)" />
+              <input id="svEditHost" type="text" placeholder="Host / IP" />
+              <input id="svEditPort" type="number" placeholder="Port" value="14445" />
+              <button class="btn-mini btn-teal" id="btnSaveServer" type="button">Lưu SV</button>
+            </div>
+            <div class="sv-list" id="svListBox"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-foot">
+        <button class="btn" id="btnResetStats">Reset thống kê SM</button>
+        <div class="spacer"></div>
+        <button class="btn" id="btnCancelModal">Hủy</button>
+        <button class="btn btn-teal" id="btnSaveSettings">Lưu &amp; Đồng Bộ</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="settings.js"></script>
+  <script src="extra.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
