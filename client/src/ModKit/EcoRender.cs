@@ -19,6 +19,7 @@ namespace ModKit
         public static volatile EcoMode Mode = EcoMode.Full;
         public static volatile bool MuteAudio = false;
         public static volatile bool MaskCredentials = false;
+        public static volatile bool HideWorldChat = true;
 
         public static bool IsBlackout => Mode == EcoMode.Blackout;
         public static bool DrawSkillEffects => Mode == EcoMode.Full;
@@ -29,9 +30,31 @@ namespace ModKit
 
         public static void Apply(EcoMode mode)
         {
+            EcoMode prev = Mode;
             Mode = mode;
             MuteAudio = mode != EcoMode.Full;
-            if (mode != EcoMode.Full)
+            if (mode == EcoMode.Full)
+            {
+                ModConfig.LowGraphic = false;
+                GameCanvas.lowGraphic = false;
+                if (prev == EcoMode.Blackout || GameCanvas.imgBG == null)
+                {
+                    try
+                    {
+                        TileMap.lastBgID = -1;
+                        TileMap.lastType = -1;
+                        GameCanvas.imgBG = null;
+                        if (PresentationState.Active && GameCanvas.currentScreen == GameScr.instance && TileMap.mapID >= 0)
+                        {
+                            TileMap.loadTileImage();
+                            TileMap.loadMainTile();
+                            if (TileMap.bgID >= 0) GameCanvas.loadBG(TileMap.bgID);
+                        }
+                    }
+                    catch { }
+                }
+            }
+            else
             {
                 ModConfig.LowGraphic = true;
                 GameCanvas.lowGraphic = true;

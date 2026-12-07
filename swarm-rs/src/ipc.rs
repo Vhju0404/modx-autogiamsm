@@ -8,6 +8,7 @@ use tokio::sync::mpsc;
 use tokio::time::sleep;
 
 use crate::bot::fsm::BotFsm;
+use crate::bot::spot_pet;
 use crate::state::SessionState;
 use crate::world::shared::SharedWorld;
 
@@ -93,6 +94,11 @@ struct TelemetryFlat<'a> {
     potential: i64,
     has_yardat: bool,
     wearing_yardat: bool,
+    wearing_invisible: bool,
+    spot_ready: bool,
+    pet_dead: bool,
+    pet_hp: i64,
+    pet_power: i64,
     game_speed: f64,
     current_power: i64,
     initial_power: i64,
@@ -129,6 +135,8 @@ impl HubBridge {
             })
             .unwrap_or_default();
 
+            let ping = format!("{{\"type\":\"ping\",\"account_id\":\"{}\"}}", acc);
+
             loop {
                 match TcpStream::connect(addr).await {
                     Ok(stream) => {
@@ -139,7 +147,7 @@ impl HubBridge {
                             continue;
                         }
                         let mut lines = BufReader::with_capacity(1024, rd).lines();
-                        let mut idle_hb = tokio::time::interval(Duration::from_secs(10));
+                        let mut idle_hb = tokio::time::interval(Duration::from_secs(6));
                         idle_hb.tick().await;
                         let mut last_tx = tokio::time::Instant::now();
                         loop {
@@ -166,9 +174,9 @@ impl HubBridge {
                                     }
                                 }
                                 _ = idle_hb.tick() => {
-                                    if last_tx.elapsed() >= Duration::from_secs(9) {
+                                    if last_tx.elapsed() >= Duration::from_secs(5) {
                                         last_tx = tokio::time::Instant::now();
-                                        if wr.write_all(format!("{}\n", hello).as_bytes()).await.is_err() {
+                                        if wr.write_all(format!("{}\n", ping).as_bytes()).await.is_err() {
                                             break;
                                         }
                                     }
@@ -234,6 +242,7 @@ impl HubBridge {
     pub fn send_telemetry(&self, st: &SessionState, fsm: &BotFsm, world: &Arc<SharedWorld>, now_ms: i64) {
         let in_game = st.in_world();
         let (has_yd, wear_yd) = if in_game { BotFsm::has_yardat(st, world) } else { (false, false) };
+        let (_, wear_inv) = if in_game { spot_pet::has_invisible(st, world) } else { (false, false) };
         let body = TelemetryFlat {
             msg_type: "telemetry",
             account_id: &self.account_id,
@@ -267,6 +276,11 @@ impl HubBridge {
             potential: if in_game { st.potential } else { 0 },
             has_yardat: has_yd,
             wearing_yardat: wear_yd,
+            wearing_invisible: wear_inv,
+            spot_ready: fsm.profile.is_kep() && fsm.spot_ready,
+            pet_dead: !fsm.profile.is_kep() && fsm.pet_dead,
+            pet_hp: if !fsm.profile.is_kep() { fsm.pet_hp } else { 0 },
+            pet_power: if !fsm.profile.is_kep() { fsm.pet_power } else { 0 },
             game_speed: fsm.profile.game_speed,
             current_power: if fsm.current_power > 0 { fsm.current_power } else if in_game { st.power } else { 0 },
             initial_power: fsm.initial_power,

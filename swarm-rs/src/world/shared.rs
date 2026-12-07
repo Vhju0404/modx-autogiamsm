@@ -25,9 +25,10 @@ pub struct SkillMeta {
 #[derive(Clone, Debug)]
 pub struct ItemTemplateMeta {
     pub id: i16,
-    pub item_type: i8, // 0=ao,1=quan,2=gang,3=giay,4=rada,6=dau,12=ngoc...
+    pub item_type: i8, // 0=ao,1=quan,2=gang,3=giay,4=rada,5=caitrang,6=dau,12=ngoc...
     pub gender: i8,
     pub name: String,
+    pub description: String,
     pub str_require: i32,
 }
 
@@ -131,6 +132,7 @@ impl MapGrid {
 }
 
 /// Mirror `GameOps.ComputeSafeStepY` (Vực maima [12] cliff-clear + exact portal snap + air map).
+#[allow(dead_code)]
 pub fn compute_safe_step_y(raw_y: i16, surface_y: i16, is_final_exact: bool, is_air_map: bool) -> i16 {
     if is_final_exact || is_air_map {
         return raw_y;
@@ -140,6 +142,22 @@ pub fn compute_safe_step_y(raw_y: i16, surface_y: i16, is_final_exact: bool, is_
     } else {
         raw_y
     }
+}
+
+pub fn compute_bounded_step_y(
+    cur_y: i16,
+    raw_y: i16,
+    surface_y: i16,
+    max_step_px: i16,
+    is_final_exact: bool,
+    is_air_map: bool,
+) -> i16 {
+    let step = max_step_px.max(24);
+    let mut y = raw_y;
+    if !is_final_exact && !is_air_map && surface_y > 0 && surface_y < raw_y && cur_y - surface_y <= step {
+        y = surface_y;
+    }
+    y.clamp(cur_y.saturating_sub(step), cur_y.saturating_add(step))
 }
 
 pub fn is_air_map(map_id: u16) -> bool {
@@ -165,6 +183,7 @@ pub struct StaticMeta {
     pub mobs: HashMap<i16, MobTemplateMeta>,
     pub skills: HashMap<i16, SkillMeta>,
     pub items: HashMap<i16, ItemTemplateMeta>,
+    pub item_options: HashMap<i16, String>,
 }
 
 /// Read-only / write-once shared data across ALL sessions in the process (`Arc<SharedWorld>`).
@@ -246,12 +265,35 @@ impl SharedWorld {
             .unwrap_or_default()
     }
 
+    pub fn item_desc(&self, tpl_id: i16) -> String {
+        self.meta
+            .read()
+            .ok()
+            .and_then(|m| m.items.get(&tpl_id).map(|t| t.description.clone()))
+            .unwrap_or_default()
+    }
+
     pub fn item_type(&self, tpl_id: i16) -> i8 {
         self.meta
             .read()
             .ok()
             .and_then(|m| m.items.get(&tpl_id).map(|t| t.item_type))
             .unwrap_or(-1)
+    }
+
+    pub fn item_option_name(&self, opt_id: i16) -> String {
+        self.meta
+            .read()
+            .ok()
+            .and_then(|m| m.item_options.get(&opt_id).cloned())
+            .unwrap_or_default()
+    }
+
+    pub fn skill_meta(&self, skill_id: i16) -> Option<SkillMeta> {
+        self.meta
+            .read()
+            .ok()
+            .and_then(|m| m.skills.get(&skill_id).cloned())
     }
 
     pub fn mob_name(&self, tpl_id: i16) -> String {

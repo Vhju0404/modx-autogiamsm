@@ -317,6 +317,7 @@ func (a *App) handleSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	saved := a.store.GetSettings()
 	a.mgr.SyncAllConfigs()
+	a.mgr.RetryPendingCaptchas()
 	if saved.PrivacyMode != oldCfg.PrivacyMode {
 		a.mgr.RefreshWindowTitles()
 	}

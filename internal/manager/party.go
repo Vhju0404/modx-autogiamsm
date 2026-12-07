@@ -72,6 +72,7 @@ func (m *Manager) buildPartyPayloadLocked(accounts []model.Account, cfg model.Ap
 		TargetZoneID:  cfg.TargetZone,
 		AnchorMapID:   -1,
 		AnchorZoneID:  -1,
+		ReviveTarget:  cfg.ReviveTarget,
 		KepCharIDs:    []int{},
 		VictimCharIDs: []int{},
 		VictimNames:   []string{},
@@ -91,12 +92,16 @@ func (m *Manager) buildPartyPayloadLocked(accounts []model.Account, cfg model.Ap
 		rt := m.runtimes[a.ID]
 		if a.IsKep() {
 			keps = append(keps, a)
+			if rt != nil && (rt.UserRequestedRun || rt.Connected || rt.InGame) {
+				p.HasActiveKep = true
+			}
 			if rt != nil && rt.InGame && rt.CharID > 0 && rt.MapID == cfg.TargetMap && rt.ZoneID == cfg.TargetZone {
 				kepIDSet[rt.CharID] = true
 				if rt.AutoEnabled && !rt.IsDead {
 					p.ReadyKepCount++
 				}
-				if anchorKep == nil {
+				preferThis := anchorKep == nil || (!anchorKepRT.SpotReady && rt.SpotReady)
+				if preferThis {
 					cp := a
 					anchorKep = &cp
 					anchorKepRT = rt
@@ -104,7 +109,9 @@ func (m *Manager) buildPartyPayloadLocked(accounts []model.Account, cfg model.Ap
 			}
 		} else {
 			if rt != nil && rt.InGame && rt.MapID == cfg.TargetMap && rt.ZoneID == cfg.TargetZone {
-				if activeVictim == nil || (rt.IsDead && (activeVictimRT == nil || !activeVictimRT.IsDead)) {
+				curNeed := rt.IsDead || (cfg.ReviveTarget != model.ReviveTargetChar && rt.PetDead)
+				prevNeed := activeVictimRT != nil && (activeVictimRT.IsDead || (cfg.ReviveTarget != model.ReviveTargetChar && activeVictimRT.PetDead))
+				if activeVictim == nil || (curNeed && !prevNeed) {
 					cp := a
 					activeVictim = &cp
 					activeVictimRT = rt
@@ -123,24 +130,37 @@ func (m *Manager) buildPartyPayloadLocked(accounts []model.Account, cfg model.Ap
 		p.AnchorCharName = anchorKepRT.CharName
 		p.AnchorMapID = anchorKepRT.MapID
 		p.AnchorZoneID = anchorKepRT.ZoneID
+		p.AnchorReady = anchorKepRT.SpotReady || anchorKepRT.StatusCode == "KEP_STANDBY" || anchorKepRT.StatusCode == "KEP_COOLDOWN"
 	}
 
 	victimInZoneDead := false
+	victimInZonePetDead := false
 	if activeVictim != nil && activeVictimRT != nil {
 		p.VictimCharID = activeVictimRT.CharID
 		p.VictimUsername = activeVictim.Username
 		p.VictimCharName = activeVictimRT.CharName
 		p.VictimDead = activeVictimRT.IsDead
+		p.VictimPetDead = activeVictimRT.PetDead
 		p.VictimX = activeVictimRT.PosX
 		p.VictimY = activeVictimRT.PosY
-		victimInZoneDead = activeVictimRT.IsDead &&
-			activeVictimRT.MapID == cfg.TargetMap &&
-			activeVictimRT.ZoneID == cfg.TargetZone
+		inTarget := activeVictimRT.MapID == cfg.TargetMap && activeVictimRT.ZoneID == cfg.TargetZone
+		victimInZoneDead = inTarget && activeVictimRT.IsDead
+		victimInZonePetDead = inTarget && activeVictimRT.PetDead
+	}
+
+	needRevive := false
+	switch cfg.ReviveTarget {
+	case model.ReviveTargetPet:
+		needRevive = victimInZonePetDead
+	case model.ReviveTargetBoth:
+		needRevive = victimInZoneDead || victimInZonePetDead
+	default:
+		needRevive = victimInZoneDead
 	}
 
 	// Round-robin Revive Scheduler: chỉ giao lượt hồi sinh ở chế độ Kẹp Namek hồi sinh tại chỗ!
 	key := strings.ToLower(serverID)
-	if !victimInZoneDead || cfg.VictimMode == model.VictimModeHomeTele {
+	if !needRevive || cfg.VictimMode == model.VictimModeHomeTele {
 		delete(m.activeReviver, key)
 	} else {
 		p.ReviveAssigneeID = m.pickReviverLocked(key, keps, cfg, now)
@@ -266,12 +286,15 @@ func (m *Manager) CaptureCoords(role string, accountID string) (mapID, zoneID, x
 }
 
 func (m *Manager) hasAnyDeadVictimLocked() bool {
+	reviveTarget := m.store.GetSettings().ReviveTarget
 	for _, a := range m.store.ListAccounts() {
 		if a.IsKep() {
 			continue
 		}
-		if rt := m.runtimes[a.ID]; rt != nil && rt.InGame && rt.IsDead {
-			return true
+		if rt := m.runtimes[a.ID]; rt != nil && rt.InGame {
+			if rt.IsDead || (reviveTarget != model.ReviveTargetChar && rt.PetDead) {
+				return true
+			}
 		}
 	}
 	return false

@@ -118,7 +118,8 @@ public class TransportScr : mScreen, IActionListener
 		{
 			if (!isSpeed)
 			{
-				currSpeed = GameCanvas.w / 2 * time / maxTime;
+				int denom = maxTime > 0 ? maxTime : 1;
+				currSpeed = GameCanvas.w / 2 * time / denom;
 			}
 		}
 		else

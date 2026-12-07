@@ -80,6 +80,8 @@ namespace ModKit
         public static volatile int RelogCooldownSec = 31;
         public static volatile bool Paused = false;
         public static volatile EcoMode InitialEcoMode = EcoMode.Full;
+        public static volatile int LaunchWidth = 0;
+        public static volatile int LaunchHeight = 0;
 
         // Khóa mở rộng tự do cho mọi mod plugin (vd "stopTask", "planet", "giftcodes"...)
         private static readonly object ExtraLock = new object();
@@ -140,6 +142,8 @@ namespace ModKit
             RelogCooldownSec = 31;
             Paused = false;
             InitialEcoMode = EcoMode.Full;
+            LaunchWidth = 0;
+            LaunchHeight = 0;
             EcoRender.Mode = EcoMode.Full;
             EcoRender.MuteAudio = false;
             EcoRender.MaskCredentials = false;
@@ -229,15 +233,17 @@ namespace ModKit
                 else if (k.Equals("user", StringComparison.OrdinalIgnoreCase) || k.Equals("username", StringComparison.OrdinalIgnoreCase)) Username = v;
                 else if (k.Equals("pass", StringComparison.OrdinalIgnoreCase) || k.Equals("password", StringComparison.OrdinalIgnoreCase)) Password = v;
                 else if (k.Equals("server", StringComparison.OrdinalIgnoreCase) || k.Equals("serverIndex", StringComparison.OrdinalIgnoreCase)) ServerIndex = ParseInt(v, ServerIndex);
-                else if (k.Equals("host", StringComparison.OrdinalIgnoreCase) || k.Equals("customHost", StringComparison.OrdinalIgnoreCase)) CustomHost = v;
-                else if (k.Equals("port", StringComparison.OrdinalIgnoreCase) || k.Equals("customPort", StringComparison.OrdinalIgnoreCase)) CustomPort = ParseInt(v, CustomPort);
+                else if (k.Equals("host", StringComparison.OrdinalIgnoreCase) || k.Equals("customHost", StringComparison.OrdinalIgnoreCase) || k.Equals("serverHost", StringComparison.OrdinalIgnoreCase)) CustomHost = v;
+                else if (k.Equals("port", StringComparison.OrdinalIgnoreCase) || k.Equals("customPort", StringComparison.OrdinalIgnoreCase) || k.Equals("serverPort", StringComparison.OrdinalIgnoreCase)) CustomPort = ParseInt(v, CustomPort);
+                else if (k.Equals("width", StringComparison.OrdinalIgnoreCase) || k.Equals("windowWidth", StringComparison.OrdinalIgnoreCase)) LaunchWidth = System.Math.Clamp(ParseInt(v, LaunchWidth), 120, 1920);
+                else if (k.Equals("height", StringComparison.OrdinalIgnoreCase) || k.Equals("windowHeight", StringComparison.OrdinalIgnoreCase)) LaunchHeight = System.Math.Clamp(ParseInt(v, LaunchHeight), 90, 1080);
                 else if (k.Equals("proxy", StringComparison.OrdinalIgnoreCase) || k.Equals("proxySpec", StringComparison.OrdinalIgnoreCase)) ProxySpec = v;
                 else if (k.Equals("ipcPort", StringComparison.OrdinalIgnoreCase)) IpcPort = ParseInt(v, IpcPort);
                 else if (k.Equals("title", StringComparison.OrdinalIgnoreCase) || k.Equals("windowTitle", StringComparison.OrdinalIgnoreCase)) WindowTitle = v;
                 else if (k.Equals("hidden", StringComparison.OrdinalIgnoreCase) || k.Equals("startHidden", StringComparison.OrdinalIgnoreCase)) StartHidden = ParseBool(v, StartHidden);
                 else if (k.Equals("ecoMs", StringComparison.OrdinalIgnoreCase) || k.Equals("ecoHiddenTickMs", StringComparison.OrdinalIgnoreCase)) EcoHiddenTickMs = System.Math.Clamp(ParseInt(v, EcoHiddenTickMs), 16, 250);
                 else if (k.Equals("speed", StringComparison.OrdinalIgnoreCase) || k.Equals("gameSpeed", StringComparison.OrdinalIgnoreCase)) GameSpeed = System.Math.Clamp(ParseDouble(v, GameSpeed), 1.0, 4.0);
-                else if (k.Equals("fps", StringComparison.OrdinalIgnoreCase) || k.Equals("targetFps", StringComparison.OrdinalIgnoreCase)) TargetFps = System.Math.Clamp(ParseInt(v, TargetFps), 10, 60);
+                else if (k.Equals("fps", StringComparison.OrdinalIgnoreCase) || k.Equals("targetFps", StringComparison.OrdinalIgnoreCase)) TargetFps = System.Math.Clamp(ParseInt(v, TargetFps), 5, 60);
                 else if (k.Equals("lowGraphic", StringComparison.OrdinalIgnoreCase) || k.Equals("lowGfx", StringComparison.OrdinalIgnoreCase)) LowGraphic = ParseBool(v, LowGraphic);
                 else if (k.Equals("showHud", StringComparison.OrdinalIgnoreCase) || k.Equals("hud", StringComparison.OrdinalIgnoreCase)) ShowHud = ParseBool(v, ShowHud);
                 else if (k.Equals("ecoMode", StringComparison.OrdinalIgnoreCase)) { InitialEcoMode = EcoRender.Parse(v, InitialEcoMode); EcoRender.Apply(InitialEcoMode); }

@@ -19,6 +19,8 @@ namespace ModKit
 
         public static Win32Host Host => hostRef;
         public static string HudStatus { get; set; } = "Base v250 Ready";
+        public static string HudPillText { get; set; } = "";
+        public static int HudPillKind { get; set; } = 0;
         public static string LastDialogText { get; private set; } = "";
         public static long LastDialogAt { get; private set; }
         public static string LastServerInfo { get; private set; } = "";
@@ -151,6 +153,17 @@ namespace ModKit
                 Notify("HUD: " + (ModConfig.ShowHud ? "BẬT" : "TẮT"));
                 return true;
             }
+            if (low == "/chat" || low == "/ctg")
+            {
+                EcoRender.HideWorldChat = !EcoRender.HideWorldChat;
+                if (EcoRender.HideWorldChat && GameScr.info2 != null)
+                {
+                    GameScr.info2.cmdChat = null;
+                    GameScr.info2.info?.hide();
+                }
+                Notify("Chat thế giới: " + (EcoRender.HideWorldChat ? "ĐÃ ẨN" : "ĐANG HIỆN"));
+                return true;
+            }
             if (low == "/lowgfx")
             {
                 ModConfig.LowGraphic = !ModConfig.LowGraphic;
@@ -166,7 +179,7 @@ namespace ModKit
             }
             if (low.StartsWith("/fps ", StringComparison.Ordinal))
             {
-                ModConfig.TargetFps = System.Math.Clamp(ModConfig.ParseInt(cmd.Substring(5), ModConfig.TargetFps), 10, 60);
+                ModConfig.TargetFps = System.Math.Clamp(ModConfig.ParseInt(cmd.Substring(5), ModConfig.TargetFps), 5, 60);
                 Notify("Target FPS: " + ModConfig.TargetFps);
                 return true;
             }
@@ -383,7 +396,7 @@ namespace ModKit
                 }
 
                 if (ModConfig.ShowHud)
-                    DrawBaseOverlay(g);
+                    ModHudRenderer.Draw(g, measuredFps);
 
                 for (int i = 0; i < Plugins.Count; i++)
                     try { Plugins[i].OnDrawHud(g); } catch { }
@@ -407,43 +420,6 @@ namespace ModKit
             try { GameScr.info1?.addInfo(text, 0); }
             catch { }
             finally { suppressInfoHook = prev; }
-        }
-
-        private static void DrawBaseOverlay(mGraphics g)
-        {
-            if (GameCanvas.currentDialog != null ||
-                (GameCanvas.menu != null && GameCanvas.menu.showMenu) ||
-                (GameCanvas.panel != null && GameCanvas.panel.isShow))
-                return;
-
-            int fps = measuredFps > 0 ? measuredFps : ModConfig.TargetFps;
-            string spd = ModConfig.GameSpeed.ToString("0.#", CultureInfo.InvariantCulture);
-            Char me = Char.myCharz();
-            bool inGame = GameCanvas.currentScreen == GameScr.instance && me != null && !string.IsNullOrEmpty(me.cName);
-            if (!inGame) return;
-
-            string line1 = $"{me.cName} | {TileMap.mapName} [{TileMap.mapID}] K{TileMap.zoneID} ({me.cx},{me.cy})";
-            string tag = ModConfig.Paused ? " [PAUSE]" : (EcoRender.Mode != EcoMode.Full ? $" [{EcoRender.Mode}]" : "");
-            string line2 = $"SM:{FormatCompact(me.cPower)} HP:{FormatCompact(me.cHP)}/{FormatCompact(me.cHPFull)} KI:{FormatCompact(me.cMP)}/{FormatCompact(me.cMPFull)} | x{spd} {fps}FPS{tag}";
-            DrawOutlined(g, mFont.tahoma_7b_yellow, line1, 4, 41);
-            DrawOutlined(g, mFont.tahoma_7b_white, line2, 4, 52);
-            if (!string.IsNullOrEmpty(HudStatus))
-                DrawOutlined(g, mFont.tahoma_7b_green, HudStatus, 4, 63);
-        }
-
-        private static void DrawOutlined(mGraphics g, mFont font, string text, int x, int y)
-        {
-            if (string.IsNullOrEmpty(text)) return;
-            mFont.tahoma_7b_dark?.drawString(g, text, x + 1, y + 1, 0);
-            (font ?? mFont.tahoma_7b_white)?.drawString(g, text, x, y, 0);
-        }
-
-        private static string FormatCompact(long v)
-        {
-            if (v >= 1_000_000_000L) return (v / 1_000_000_000.0).ToString("0.00", CultureInfo.InvariantCulture) + "B";
-            if (v >= 1_000_000L) return (v / 1_000_000.0).ToString("0.00", CultureInfo.InvariantCulture) + "M";
-            if (v >= 100_000L) return (v / 1_000.0).ToString("0.0", CultureInfo.InvariantCulture) + "K";
-            return v.ToString("#,0", CultureInfo.InvariantCulture);
         }
     }
 }

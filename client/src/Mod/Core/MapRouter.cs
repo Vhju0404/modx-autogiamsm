@@ -13,10 +13,12 @@ namespace Mod.Core
         public static readonly MapRouter Instance = new MapRouter();
         private const string LeaseName = "core.nav";
         private const int StepTimeoutMs = 5500;
-        private const int MaxReplans = 3;
-        private const int MaxMoveStepPx = 180;
+        private const int MaxReplans = 6;
+        private const int MaxMoveStepPx = 96;
 
         public readonly MapGraph Graph = new MapGraph(loadDefaultNroMaps: true);
+        private readonly MapCapsule capsule = new MapCapsule();
+        public bool UseCapsule { get; set; } = true;
 
         private int targetMapId = -1;
         private List<RouteEdge> activeRoute;
@@ -47,8 +49,10 @@ namespace Mod.Core
         {
             if (goalMapId < 0) return false;
             if (GameOps.InGame && TileMap.mapID == goalMapId) { Cancel(); return true; }
+            if (targetMapId == goalMapId) return true;
             targetMapId = goalMapId; activeRoute = null; stepIndex = 0; stepStalls = 0; replanCount = 0;
             stepStartedAtMs = 0; menuOpened = false; npcMenuStep = 0; lastMapChangeReqMs = 0; mapChangeAttempts = 0;
+            capsule.Reset();
             return true;
         }
 
@@ -56,6 +60,7 @@ namespace Mod.Core
         {
             targetMapId = -1; activeRoute = null; stepIndex = 0; stepStalls = 0; replanCount = 0;
             menuOpened = false; npcMenuStep = 0; lastMapChangeReqMs = 0; mapChangeAttempts = 0;
+            capsule.Reset();
             ControlLease.Release(LeaseName);
         }
 
@@ -82,6 +87,7 @@ namespace Mod.Core
             mapLoadedAtMs = Environment.TickCount64;
             lastMapChangeReqMs = 0;
             mapChangeAttempts = 0;
+            capsule.OnMapChanged();
             if (!IsBusy) return;
             stepStalls = 0;
             menuOpened = false;
@@ -130,7 +136,13 @@ namespace Mod.Core
             TryRecoverStaleChangingMap(nowMs);
             RecoverStuckEngineLocks(nowMs);
 
-            if (!IsBusy || ModConfig.Paused || !GameOps.InGame || GameOps.IsDead) return;
+            if (!IsBusy || ModConfig.Paused) return;
+            if (GameCanvas.currentScreen is TransportScr)
+            {
+                stepStartedAtMs = nowMs;
+                return;
+            }
+            if (!GameOps.InGame || GameOps.IsDead) return;
             Char meCur = GameOps.Me;
             if (meCur == null || meCur.isTeleport || meCur.isUsePlane || Char.isLoadingMap) return;
 
@@ -154,13 +166,27 @@ namespace Mod.Core
                 stepStalls = 0;
                 menuOpened = false;
                 npcMenuStep = 0;
-                if (activeRoute == null || activeRoute.Count == 0)
+            }
+
+            if (UseCapsule)
+            {
+                int walkRemain = (activeRoute != null && stepIndex < activeRoute.Count) ? (activeRoute.Count - stepIndex) : 0;
+                CapsuleStepResult capRes = capsule.TryStep(TileMap.mapID, targetMapId, walkRemain, Graph, nowMs, out _);
+                if (capRes == CapsuleStepResult.Waiting) return;
+                if (capRes == CapsuleStepResult.Jumped)
                 {
-                    int failedGoal = targetMapId;
-                    Cancel();
-                    ModIpc.EmitSignal("NAV_NO_ROUTE", $"{TileMap.mapID}->{failedGoal}");
+                    stepStartedAtMs = nowMs;
+                    MarkChangingMapByRouter(nowMs);
                     return;
                 }
+            }
+
+            if (activeRoute == null || activeRoute.Count == 0 || stepIndex >= activeRoute.Count)
+            {
+                int failedGoal = targetMapId;
+                Cancel();
+                ModIpc.EmitSignal("NAV_NO_ROUTE", $"{TileMap.mapID}->{failedGoal}");
+                return;
             }
 
             RouteEdge edge = activeRoute[stepIndex];
@@ -199,7 +225,7 @@ namespace Mod.Core
             if (edge.Kind == EdgeKind.Portal)
                 ExecutePortalStep(edge, nowMs);
             else if (edge.Kind == EdgeKind.NpcMenu)
-                ExecuteNpcStep(edge);
+                ExecuteNpcStep(edge, nowMs);
             else if (edge.Kind == EdgeKind.DropCoord)
                 ExecuteDropCoordStep(edge, nowMs);
         }
@@ -411,7 +437,7 @@ namespace Mod.Core
                 () => TriggerMapChange(isOffline: false, nowMs));
         }
 
-        private void ExecuteNpcStep(RouteEdge edge)
+        private void ExecuteNpcStep(RouteEdge edge, long nowMs)
         {
             if (GameCanvas.menu != null && GameCanvas.menu.showMenu)
             {
@@ -432,10 +458,26 @@ namespace Mod.Core
             if (!menuOpened)
             {
                 Npc npc = GameOps.FindNpc(edge.NpcId);
-                if (npc != null && GameOps.ApproachAndOpenNpc(npc))
+                if (npc != null)
                 {
-                    menuOpened = true;
-                    npcMenuStep = 0;
+                    if (GameOps.ApproachAndOpenNpc(npc))
+                    {
+                        menuOpened = true;
+                        npcMenuStep = 0;
+                    }
+                    return;
+                }
+                if (stepStartedAtMs > 0 && nowMs - stepStartedAtMs >= 1800L)
+                {
+                    Graph.PenalizeEdge(edge.FromMap, edge.ToMap, nowMs, 45000);
+                    activeRoute = null;
+                    replanCount++;
+                    stepStartedAtMs = nowMs;
+                    if (replanCount > MaxReplans)
+                    {
+                        int failedGoal = targetMapId; Cancel();
+                        ModIpc.EmitSignal("NAV_STUCK", $"{TileMap.mapID}->{failedGoal}");
+                    }
                 }
             }
         }

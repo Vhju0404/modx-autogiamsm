@@ -12,6 +12,10 @@ const (
 
 	VictimModeKepRevive = "kep_revive"
 	VictimModeHomeTele  = "home_tele"
+
+	ReviveTargetChar = "char"
+	ReviveTargetPet  = "pet"
+	ReviveTargetBoth = "both"
 )
 
 type ServerEntry struct {
@@ -87,6 +91,11 @@ type AccountRuntime struct {
 	Potential         int64     `json:"potential"`
 	HasYardat         bool      `json:"has_yardat"`
 	WearingYardat     bool      `json:"wearing_yardat"`
+	WearingInvisible  bool      `json:"wearing_invisible"`
+	SpotReady         bool      `json:"spot_ready"`
+	PetDead           bool      `json:"pet_dead"`
+	PetHP             int64     `json:"pet_hp"`
+	PetPower          int64     `json:"pet_power"`
 	GameSpeed         float64   `json:"game_speed"`
 	CurrentPower      int64     `json:"current_power"`
 	InitialPower      int64     `json:"initial_power"`
@@ -106,16 +115,19 @@ type AppSettings struct {
 	TargetZone int `json:"TargetZone"`
 
 	// Cài đặt riêng Acc Kẹp (14 Namek hồi sinh tuần tự)
+	AutoMobSpot        bool   `json:"AutoMobSpot"`
 	KepX               int    `json:"KepX"`
 	KepY               int    `json:"KepY"`
 	KepAntiAfkMode     string `json:"KepAntiAfkMode"` // wiggle | jump | none
 	KepAutoEatBean     bool   `json:"KepAutoEatBean"`
 	KepAutoAskClanBean bool   `json:"KepAutoAskClanBean"`
 	KepUseYardat       bool   `json:"KepUseYardat"`
+	KepUseInvisible    bool   `json:"KepUseInvisible"`
 	KepFastFuture      bool   `json:"KepFastFuture"`
 
 	// Cài đặt riêng Acc Giảm SM
-	VictimMode            string `json:"VictimMode"` // kep_revive | home_tele
+	VictimMode            string `json:"VictimMode"`   // kep_revive | home_tele
+	ReviveTarget          string `json:"ReviveTarget"` // char | pet | both
 	TargetPower           int64  `json:"TargetPower"`
 	VictimX               int    `json:"VictimX"`
 	VictimY               int    `json:"VictimY"`
@@ -168,14 +180,17 @@ func DefaultSettings() AppSettings {
 	return AppSettings{
 		TargetMap:             92,
 		TargetZone:            5,
+		AutoMobSpot:           true,
 		KepX:                  0,
 		KepY:                  0,
 		KepAntiAfkMode:        "wiggle",
 		KepAutoEatBean:        true,
 		KepAutoAskClanBean:    true,
 		KepUseYardat:          false,
+		KepUseInvisible:       true,
 		KepFastFuture:         false,
 		VictimMode:            VictimModeKepRevive,
+		ReviveTarget:          ReviveTargetChar,
 		TargetPower:           0,
 		VictimX:               0,
 		VictimY:               0,
@@ -246,6 +261,12 @@ func (s *AppSettings) Normalize() {
 		s.VictimMode = strings.ToLower(strings.TrimSpace(s.VictimMode))
 	default:
 		s.VictimMode = VictimModeKepRevive
+	}
+	switch strings.ToLower(strings.TrimSpace(s.ReviveTarget)) {
+	case ReviveTargetChar, ReviveTargetPet, ReviveTargetBoth:
+		s.ReviveTarget = strings.ToLower(strings.TrimSpace(s.ReviveTarget))
+	default:
+		s.ReviveTarget = ReviveTargetChar
 	}
 	if s.TargetPower < 0 {
 		s.TargetPower = 0

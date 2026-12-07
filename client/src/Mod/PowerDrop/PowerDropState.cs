@@ -12,15 +12,18 @@ public sealed class PowerDropConfig
     public int TargetMapId = 92;
     public int TargetZoneId = 5;
 
+    public bool AutoMobSpot = true;
     public int KepX;
     public int KepY;
     public string KepAntiAfkMode = "wiggle"; // wiggle | jump | none
     public bool KepAutoEatBean = true;
     public bool KepAutoAskClanBean = true;
     public bool KepUseYardat;
+    public bool KepUseInvisible = true;
     public bool KepFastFuture;
 
     public string VictimMode = "kep_revive"; // kep_revive | home_tele
+    public string ReviveTarget = "char";     // char | pet | both
     public long TargetPower;
     public int VictimX;
     public int VictimY;
@@ -40,9 +43,12 @@ public sealed class PowerDropConfig
     public float GameSpeed = 2.0f;
     public bool ShowHud = true;
     public bool PrivacyMode;
+    public int WinW;
+    public int WinH;
 
     public bool IsKepRole => NormalizeRole(Role) == "kep";
     public bool IsHomeTeleMode => string.Equals(VictimMode, "home_tele", StringComparison.OrdinalIgnoreCase);
+    public bool IsPetReviveEnabled => !IsHomeTeleMode && (string.Equals(ReviveTarget, "pet", StringComparison.OrdinalIgnoreCase) || string.Equals(ReviveTarget, "both", StringComparison.OrdinalIgnoreCase));
 
     public static string NormalizeRole(string role)
     {
@@ -57,14 +63,17 @@ public sealed class PowerDropConfig
         Role = NormalizeRole(GetStr(el, "role", Role));
         TargetMapId = GetInt(el, "target_map", TargetMapId);
         TargetZoneId = GetInt(el, "target_zone", TargetZoneId);
+        AutoMobSpot = GetBool(el, "auto_mob_spot", AutoMobSpot);
         KepX = GetInt(el, "kep_x", KepX);
         KepY = GetInt(el, "kep_y", KepY);
         KepAntiAfkMode = GetStr(el, "kep_anti_afk", KepAntiAfkMode);
         KepAutoEatBean = GetBool(el, "kep_auto_bean", KepAutoEatBean);
         KepAutoAskClanBean = GetBool(el, "kep_ask_bean", KepAutoAskClanBean);
         KepUseYardat = GetBool(el, "kep_use_yardat", KepUseYardat);
+        KepUseInvisible = GetBool(el, "kep_use_invisible", KepUseInvisible);
         KepFastFuture = GetBool(el, "kep_fast_future", KepFastFuture);
         VictimMode = GetStr(el, "victim_mode", VictimMode);
+        ReviveTarget = GetStr(el, "revive_target", ReviveTarget);
         VictimX = GetInt(el, "victim_x", VictimX);
         VictimY = GetInt(el, "victim_y", VictimY);
         VictimHugMobIfIdle = GetBool(el, "victim_hug_mob", VictimHugMobIfIdle);
@@ -83,6 +92,8 @@ public sealed class PowerDropConfig
         GameSpeed = GetFloat(el, "game_speed", GameSpeed);
         ShowHud = GetBool(el, "show_hud", ShowHud);
         PrivacyMode = GetBool(el, "privacy_mode", PrivacyMode);
+        WinW = GetInt(el, "win_w", WinW);
+        WinH = GetInt(el, "win_h", WinH);
     }
 
     private static string GetStr(JsonElement e, string k, string d) =>
@@ -110,7 +121,11 @@ public sealed class PartySyncState
     public int AnchorCharId { get; private set; }
     public int AnchorMapId { get; private set; } = -1;
     public int AnchorZoneId { get; private set; } = -1;
+    public bool AnchorReady { get; private set; }
+    public bool HasActiveKep { get; private set; }
     public int ReadyKepCount { get; private set; }
+    public bool VictimPetDead { get; private set; }
+    public string ReviveTarget { get; private set; } = "char";
     public string ReviveAssigneeId { get; private set; } = "";
     private int[] _kepCharIds = Array.Empty<int>();
 
@@ -135,6 +150,11 @@ public sealed class PartySyncState
         lock (_sync) return AnchorCharId > 0 && AnchorMapId == mapId && AnchorZoneId == zoneId;
     }
 
+    public bool HasAnchorReadyInTargetZone(int mapId, int zoneId)
+    {
+        lock (_sync) return AnchorCharId > 0 && AnchorMapId == mapId && AnchorZoneId == zoneId && AnchorReady;
+    }
+
     public void ApplyFromJson(JsonElement el)
     {
         if (el.ValueKind != JsonValueKind.Object) return;
@@ -145,7 +165,12 @@ public sealed class PartySyncState
             AnchorCharId = el.TryGetProperty("anchor_char_id", out var ac) && ac.TryGetInt32(out int acv) ? acv : 0;
             AnchorMapId = el.TryGetProperty("anchor_map_id", out var am) && am.TryGetInt32(out int amv) ? amv : -1;
             AnchorZoneId = el.TryGetProperty("anchor_zone_id", out var az) && az.TryGetInt32(out int azv) ? azv : -1;
+            AnchorReady = el.TryGetProperty("anchor_ready", out var ar) && ar.ValueKind == JsonValueKind.True;
+            HasActiveKep = el.TryGetProperty("has_active_kep", out var hk) && hk.ValueKind == JsonValueKind.True;
             ReadyKepCount = el.TryGetProperty("ready_kep_count", out var rk) && rk.TryGetInt32(out int rkv) ? rkv : 0;
+            VictimPetDead = el.TryGetProperty("victim_pet_dead", out var vpd) && vpd.ValueKind == JsonValueKind.True;
+            if (el.TryGetProperty("revive_target", out var rt) && rt.ValueKind == JsonValueKind.String)
+                ReviveTarget = rt.GetString() ?? "char";
             ReviveAssigneeId = el.TryGetProperty("revive_assignee_id", out var ra) ? (ra.GetString() ?? "") : "";
             _kepCharIds = ReadIntArr(el, "kep_char_ids");
 

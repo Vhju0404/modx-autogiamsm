@@ -100,7 +100,7 @@ namespace Mod.Core
         {
             if (currentScreen == null || !hasLoadedChar || isLoadingMap) return false;
             if (currentScreen == GameScr.instance) return true;
-            return isConnected && currentScreen is Assets.src.g.ClientInput;
+            return isConnected && (currentScreen is Assets.src.g.ClientInput || currentScreen is TransportScr);
         }
 
         public static bool IsYieldLoginScreenType(Type screenType)
@@ -158,6 +158,9 @@ namespace Mod.Core
 
             if (LoginScr.timeLogin > 0)
             {
+                try { Session_ME.gI().close(); } catch { }
+                try { Session_ME2.gI().close(); } catch { }
+                ServerListScreen.isGetData = false;
                 int waitSec = System.Math.Clamp((int)LoginScr.timeLogin + 1, 2, 180);
                 LoginScr.timeLogin = 0;
                 Transition(SessionPhase.Cooldown, nowMs, waitSec * 1000, $"server-login-wait-{waitSec}s");
@@ -306,6 +309,9 @@ namespace Mod.Core
             }
             if (kind == NoticeKind.CooldownWait)
             {
+                try { Session_ME.gI().close(); } catch { }
+                try { Session_ME2.gI().close(); } catch { }
+                ServerListScreen.isGetData = false;
                 int cdMs = System.Math.Clamp(ModConfig.RelogCooldownSec, 5, 180) * 1000;
                 Transition(SessionPhase.Cooldown, nowMs, cdMs, raw);
                 ModHost.HudStatus = $"Cooldown {ModConfig.RelogCooldownSec}s";
@@ -337,8 +343,23 @@ namespace Mod.Core
                 return;
             }
 
+            if (GameCanvas.currentScreen is ServerScr)
+            {
+                if (ActionGate.TryPass(ActionChannel.Login, nowMs))
+                    GameCanvas.serverScreen?.switchToMe();
+                return;
+            }
+
             if (GameCanvas.currentScreen is ServerListScreen)
             {
+                if (ServerListScreen.isGetData && enteredPhaseAtMs > 0 && nowMs - enteredPhaseAtMs >= 18000L)
+                {
+                    ServerListScreen.isGetData = false;
+                    try { Session_ME.gI().close(); } catch { }
+                    try { Session_ME2.gI().close(); } catch { }
+                    ScheduleBackoff(nowMs, "getdata-timeout");
+                    return;
+                }
                 if (!ServerListScreen.isGetData && ActionGate.TryPass(ActionChannel.Login, nowMs))
                 {
                     ModHost.ApplyTargetServer();
@@ -355,8 +376,16 @@ namespace Mod.Core
 
             if (GameCanvas.currentScreen is LoginScr login)
             {
-                if (phase == SessionPhase.Authenticating && nowMs - enteredPhaseAtMs < 12000)
+                if (phase == SessionPhase.Authenticating)
+                {
+                    if (nowMs - enteredPhaseAtMs < 14000L)
+                        return;
+                    try { Session_ME.gI().close(); } catch { }
+                    try { Session_ME2.gI().close(); } catch { }
+                    ServerListScreen.isGetData = false;
+                    ScheduleBackoff(nowMs, "auth-timeout");
                     return;
+                }
 
                 if (!ActionGate.TryPass(ActionChannel.Login, nowMs))
                     return;
@@ -385,6 +414,17 @@ namespace Mod.Core
                 Transition(SessionPhase.Authenticating, nowMs, 0, "doLogin");
                 ModHost.HudStatus = "Authenticating...";
                 login.doLogin();
+                return;
+            }
+
+            if (enteredPhaseAtMs > 0 && nowMs - enteredPhaseAtMs >= 18000L)
+            {
+                Char.isLoadingMap = false;
+                ServerListScreen.isGetData = false;
+                try { Session_ME.gI().close(); } catch { }
+                try { Session_ME2.gI().close(); } catch { }
+                GameCanvas.serverScreen?.switchToMe();
+                ScheduleBackoff(nowMs, "login-stuck-screen");
             }
         }
 

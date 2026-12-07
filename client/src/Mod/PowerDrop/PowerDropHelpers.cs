@@ -14,23 +14,34 @@ public sealed class YardatHelper
     private long _lastGotoMs;
     private int _lastGotoTargetId;
     private int _gotoAttempts;
+    private int _gotoTotalFails;
+    private int _equipAttempts;
     private long _gotoBlockedUntilMs;
     private long _lastFriendSendMs;
     private long _lastPopupClickMs;
+    public bool NeedFirstFriendWalk { get; private set; }
 
     public void OnMapLoaded(long nowMs)
     {
         if (_lastGotoTargetId > 0 && _lastGotoMs > 0 && (nowMs - _lastGotoMs) <= 8000L)
+        {
             _confirmedFriends.Add(_lastGotoTargetId);
+            NeedFirstFriendWalk = false;
+            _gotoTotalFails = 0;
+        }
         _gotoAttempts = 0;
+        _equipAttempts = 0;
     }
 
     public void OnDisconnected()
     {
         _gotoAttempts = 0;
+        _gotoTotalFails = 0;
+        _equipAttempts = 0;
         _gotoBlockedUntilMs = 0;
         _lastGotoTargetId = 0;
         _friendListLoaded = false;
+        NeedFirstFriendWalk = false;
         _confirmedFriends.Clear();
         _friendRequestSent.Clear();
     }
@@ -43,18 +54,24 @@ public sealed class YardatHelper
             low.Contains("đã kết bạn") || low.Contains("da ket ban"))
         {
             if (_lastGotoTargetId > 0) _confirmedFriends.Add(_lastGotoTargetId);
+            NeedFirstFriendWalk = false;
+            _gotoTotalFails = 0;
             SyncFriendsFromPanel();
             return;
         }
         if (low.Contains("không thể đến") || low.Contains("khong the den") ||
             low.Contains("chưa kết bạn") || low.Contains("chua ket ban"))
         {
-            if ((low.Contains("chưa kết bạn") || low.Contains("chua ket ban")) && _lastGotoTargetId > 0)
+            if (low.Contains("chưa kết bạn") || low.Contains("chua ket ban"))
             {
-                _confirmedFriends.Remove(_lastGotoTargetId);
-                _friendRequestSent.Remove(_lastGotoTargetId);
+                if (_lastGotoTargetId > 0)
+                {
+                    _confirmedFriends.Remove(_lastGotoTargetId);
+                    _friendRequestSent.Remove(_lastGotoTargetId);
+                }
+                NeedFirstFriendWalk = true;
             }
-            _gotoBlockedUntilMs = nowMs + 20000L;
+            _gotoBlockedUntilMs = nowMs + 15000L;
             _gotoAttempts = 0;
         }
     }
@@ -110,10 +127,15 @@ public sealed class YardatHelper
         if (_friendRequestSent.Contains(anchorCharId) || nowMs - _lastFriendSendMs < 1800L) return;
         _lastFriendSendMs = nowMs;
         _friendRequestSent.Add(anchorCharId);
+        NeedFirstFriendWalk = false;
+        _gotoTotalFails = 0;
         _gotoBlockedUntilMs = 0;
         _gotoAttempts = 0;
         Service.gI().friend(1, anchorCharId);
     }
+
+    public bool ShouldWaitForAnchor(global::Char me, PartySyncState party, bool victimUseYardat)
+        => victimUseYardat && !NeedFirstFriendWalk && HasAnyYardat(me) && party != null && party.HasActiveKep;
 
     public bool TryTeleportToAnyAnchor(global::Char me, int primaryId, int[] kepIds, long nowMs)
     {
@@ -141,18 +163,32 @@ public sealed class YardatHelper
 
         if (!IsWearingYardat(me))
         {
+            if (_equipAttempts >= 3)
+            {
+                _gotoBlockedUntilMs = nowMs + 20000L;
+                _equipAttempts = 0;
+                return false;
+            }
             int idx = FindYardatBagIndex(me);
-            if (idx >= 0 && nowMs - _lastEquipMs >= 3500L)
+            if (idx < 0)
+            {
+                _gotoBlockedUntilMs = nowMs + 20000L;
+                return false;
+            }
+            if (nowMs - _lastEquipMs >= 3500L)
             {
                 _lastEquipMs = nowMs;
+                _equipAttempts++;
                 Service.gI().getItem(4, (sbyte)idx);
             }
             return true;
         }
+        _equipAttempts = 0;
         if (_gotoAttempts >= 2)
         {
-            _gotoBlockedUntilMs = nowMs + 20000L;
+            _gotoBlockedUntilMs = nowMs + 12000L;
             _gotoAttempts = 0;
+            if (++_gotoTotalFails >= 3) NeedFirstFriendWalk = true;
             return false;
         }
         if (nowMs - _lastGotoMs >= 3500L)
@@ -301,14 +337,26 @@ public static class ZoneSafety
         return tpl.type == 9 || tpl.id == 76 || tpl.id == 188 || tpl.id == 189 || tpl.id == 190;
     }
 
+    public static bool StepToGround(int x, int y)
+        => GameOps.MoveToward(x, y, 96, snapFloor: true, exact: false);
+
     public static void TeleToGround(int x, int y)
     {
         var me = global::Char.myCharz();
         if (me == null) return;
-        me.currentMovePoint = null;
-        me.vMovePoints?.removeAllElements();
-        me.cx = System.Math.Max(24, x);
-        me.cy = System.Math.Max(24, y);
-        Service.gI().charMove();
+        int dx = System.Math.Abs(me.cx - x);
+        int dy = System.Math.Abs(me.cy - y);
+        if (dx <= 48 && dy <= 48)
+        {
+            int maxW = System.Math.Max(24, TileMap.pxw - 2);
+            int maxH = System.Math.Max(24, TileMap.pxh - 2);
+            me.currentMovePoint = null;
+            me.vMovePoints?.removeAllElements();
+            me.cx = System.Math.Clamp(x, 24, maxW);
+            me.cy = System.Math.Clamp(y, 24, maxH);
+            Service.gI().charMove();
+            return;
+        }
+        GameOps.MoveToward(x, y, 96, snapFloor: true, exact: false);
     }
 }

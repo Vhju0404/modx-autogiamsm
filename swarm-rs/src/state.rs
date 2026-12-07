@@ -67,6 +67,7 @@ pub struct OtherCharState {
     pub name: String,
     pub gender: i8,
     pub type_pk: i8,
+    pub c_flag: i8,
     pub hp: i64,
     pub max_hp: i64,
     pub x: i16,
@@ -233,7 +234,15 @@ pub struct SessionState {
     pub clan_name: String,
     pub hp_potion: i32,
     pub c_flag: i8,
+    pub have_pet: bool,
+    pub pet_status: i8,
+    pub pet_power: i64,
     pub transport_pending: bool,
+    pub transport_sent: bool,
+    pub transport_ready_at_ms: i64,
+    pub transport_expire_at_ms: i64,
+    pub capsule_maps: Option<Vec<(String, String)>>,
+    pub last_reset_point_ms: i64,
 
     // Equipment, bag, box, skills
     pub skill_ids: Vec<i16>,
@@ -332,7 +341,15 @@ impl Default for SessionState {
             clan_name: String::new(),
             hp_potion: 0,
             c_flag: 0,
+            have_pet: false,
+            pet_status: -1,
+            pet_power: 0,
             transport_pending: false,
+            transport_sent: false,
+            transport_ready_at_ms: 0,
+            transport_expire_at_ms: 0,
+            capsule_maps: None,
+            last_reset_point_ms: 0,
             skill_ids: Vec::new(),
             selected_skill_tpl: -1,
             skill_last_use_ms: HashMap::new(),
@@ -422,6 +439,20 @@ impl SessionState {
             .flatten()
             .find(|it| it.quantity > 0 && world.item_type(it.template_id) == 6)
             .map(|it| it.template_id)
+    }
+
+    pub fn find_capsule_bag_slot(&self) -> Option<i8> {
+        for wanted in [194i16, 193i16] {
+            if let Some((idx, _)) = self
+                .bag
+                .iter()
+                .enumerate()
+                .find(|(_, s)| s.as_ref().map(|it| it.template_id == wanted && it.quantity > 0).unwrap_or(false))
+            {
+                return Some(idx as i8);
+            }
+        }
+        None
     }
 
     pub fn free_bag_slots(&self) -> usize {

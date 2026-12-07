@@ -15,6 +15,7 @@ public static class ModRegistry
     {
         ModSelfTest.ExtraPluginTests = PowerDropSelfTest.Run;
         ModHost.Register(SessionGuard.Instance);
+        ModHost.Register(CaptchaSender.Instance);
         ModHost.Register(MapRouter.Instance);
         ModHost.Register(PowerDropPlugin.Instance);
         ModHost.Register(DevPilot.Instance);

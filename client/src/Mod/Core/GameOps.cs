@@ -74,6 +74,12 @@ namespace Mod.Core
             return -1;
         }
 
+        public static int FindCapsuleBagIndex()
+        {
+            int idx = FindBagIndexByTemplate(MapCapsule.SpecialCapsuleId);
+            return idx >= 0 ? idx : FindBagIndexByTemplate(MapCapsule.NormalCapsuleId);
+        }
+
         public static int CountItemByTemplate(int templateId)
         {
             Item[] bag = Me?.arrItemBag;
@@ -210,7 +216,7 @@ namespace Mod.Core
         public static int ComputeSafeStepY(int rawY, int surfaceY, bool isFinalExact, bool isAirMap)
             => (!isFinalExact && !isAirMap && surfaceY > 0 && surfaceY < rawY) ? surfaceY : rawY;
 
-        public static bool MoveToward(int targetX, int targetY, int maxStepPx = 180, bool snapFloor = false, bool exact = false)
+        public static bool MoveToward(int targetX, int targetY, int maxStepPx = 96, bool snapFloor = false, bool exact = false)
         {
             Char me = Me;
             if (!InGame || me == null) return false;
@@ -218,13 +224,31 @@ namespace Mod.Core
             int maxH = System.Math.Max(20, TileMap.pxh - 2);
             int dstX = System.Math.Clamp(targetX, 2, maxW);
             int dstY = snapFloor ? FindFloorY(dstX, targetY) : System.Math.Clamp(targetY, 2, maxH);
-            (int nx, int ny, bool arrived) = ComputeStep(me.cx, me.cy, dstX, dstY, maxStepPx, exact);
-            if (arrived) return true;
+            bool alreadyThere = exact
+                ? (me.cx == dstX && me.cy == dstY)
+                : (System.Math.Abs(me.cx - dstX) <= 24 && System.Math.Abs(me.cy - dstY) <= 36);
+            if (alreadyThere) return true;
             if (!ActionGate.TryPass(ActionChannel.Move)) return false;
+
+            int hop = System.Math.Clamp(maxStepPx, 36, 144);
+            bool isAir = TileMap.isInAirMap();
+            int nx = me.cx, ny = me.cy;
+            bool bfsReached = false;
+            bool usedBfs = false;
+            if (!isAir && TileMap.types != null && TileMap.tmw > 0 && TileMap.tmh > 0
+                && TilePathfinder.TryComputeNextHop(TileMap.tmw, TileMap.tmh, TileMap.types, me.cx, me.cy, dstX, dstY, hop, out int bx, out int by, out bfsReached))
+            {
+                nx = System.Math.Clamp(bx, me.cx - hop, me.cx + hop);
+                ny = System.Math.Clamp(by, me.cy - hop, me.cy + hop);
+                usedBfs = nx != me.cx || ny != me.cy;
+            }
+            if (!usedBfs)
+            {
+                (nx, ny, _) = ComputeStep(me.cx, me.cy, dstX, dstY, hop, exact);
+            }
             nx = System.Math.Clamp(nx, 2, maxW);
             bool isFinalExact = exact && nx == dstX && ny == dstY;
-            bool isAir = TileMap.isInAirMap();
-            if (!isFinalExact && TileMap.pxh > 48 && !isAir)
+            if (!isFinalExact && !usedBfs && TileMap.pxh > 48 && !isAir)
             {
                 if (snapFloor) ny = FindFloorY(nx, System.Math.Max(24, System.Math.Min(me.cy, dstY) - 48));
                 else
@@ -233,15 +257,18 @@ namespace Mod.Core
                     ny = AlignStepYAboveSolidTop(ComputeSafeStepY(ny, surf, false, false), TileMap.tileTypeAt(nx, ny, TileMap.T_TOP));
                 }
             }
+            me.currentMovePoint = null;
+            me.vMovePoints?.removeAllElements();
+            me.cdir = nx >= me.cx ? 1 : -1;
             me.cx = nx;
             me.cy = System.Math.Clamp(ny, 2, maxH);
-            if (!snapFloor && !isAir) me.cvy = 0;
+            if ((!snapFloor || usedBfs) && !isAir) me.cvy = 0;
             Service.gI().charMove();
             return exact ? (me.cx == dstX && me.cy == dstY) : (System.Math.Abs(me.cx - dstX) <= 24 && System.Math.Abs(me.cy - dstY) <= 36);
         }
 
         public static bool MoveTo(int targetX, int targetY, bool snapFloor = true)
-            => MoveToward(targetX, targetY, 180, snapFloor);
+            => MoveToward(targetX, targetY, 96, snapFloor);
 
         public static Npc FindNpc(int templateId)
         {
@@ -276,7 +303,7 @@ namespace Mod.Core
             int dist = System.Math.Abs(me.cx - npc.cx) + System.Math.Abs(me.cy - npc.cy);
             if (dist > 70)
             {
-                MoveToward(npc.cx, npc.cy, 180, snapFloor: true);
+                MoveToward(npc.cx, npc.cy, 96, snapFloor: true);
                 return false;
             }
             if (!ActionGate.TryPass(ActionChannel.Npc)) return false;

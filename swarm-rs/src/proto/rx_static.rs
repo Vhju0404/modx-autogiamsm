@@ -145,14 +145,25 @@ pub fn parse_item_new(rd: &mut Reader<'_>, world: &Arc<SharedWorld>, forced_type
         }
         None => rd.read_i8()?,
     };
-    if t == 1 {
+    if t == 0 {
+        let n = rd.read_u16()? as usize;
+        let mut opts = HashMap::with_capacity(n);
+        for id in 0..n {
+            let name = rd.read_utf()?;
+            let _opt_type = rd.read_i8()?;
+            opts.insert(id as i16, name);
+        }
+        if let Ok(mut m) = world.meta.write() {
+            m.item_options = opts;
+        }
+    } else if t == 1 {
         let n = rd.read_u16()? as usize;
         let mut items = HashMap::with_capacity(n);
         for id in 0..n {
             let item_type = rd.read_i8()?;
             let gender = rd.read_i8()?;
             let name = rd.read_utf()?;
-            let _desc = rd.read_utf()?;
+            let description = rd.read_utf()?;
             let _lvl = rd.read_i8()?;
             let str_req = rd.read_i32()?;
             let _icon = rd.read_i16()?;
@@ -165,6 +176,7 @@ pub fn parse_item_new(rd: &mut Reader<'_>, world: &Arc<SharedWorld>, forced_type
                     item_type,
                     gender,
                     name,
+                    description,
                     str_require: str_req,
                 },
             );

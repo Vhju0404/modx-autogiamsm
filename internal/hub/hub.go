@@ -43,9 +43,14 @@ type TelemetryMsg struct {
 	Defense       int     `json:"defense"`
 	Crit          int     `json:"crit"`
 	Potential     int64   `json:"potential"`
-	HasYardat     bool    `json:"has_yardat"`
-	WearingYardat bool    `json:"wearing_yardat"`
-	GameSpeed     float64 `json:"game_speed"`
+	HasYardat        bool    `json:"has_yardat"`
+	WearingYardat    bool    `json:"wearing_yardat"`
+	WearingInvisible bool    `json:"wearing_invisible"`
+	SpotReady        bool    `json:"spot_ready"`
+	PetDead          bool    `json:"pet_dead"`
+	PetHP            int64   `json:"pet_hp"`
+	PetPower         int64   `json:"pet_power"`
+	GameSpeed        float64 `json:"game_speed"`
 	CurrentPower  int64   `json:"current_power"`
 	InitialPower  int64   `json:"initial_power"`
 	ReducedPower  int64   `json:"reduced_power"`
@@ -68,12 +73,16 @@ type PartySyncPayload struct {
 	AnchorCharName   string   `json:"anchor_char_name"`
 	AnchorMapID      int      `json:"anchor_map_id"`
 	AnchorZoneID     int      `json:"anchor_zone_id"`
+	AnchorReady      bool     `json:"anchor_ready"`
+	HasActiveKep     bool     `json:"has_active_kep"`
 	KepCharIDs       []int    `json:"kep_char_ids"`
 	ReadyKepCount    int      `json:"ready_kep_count"`
 	VictimCharID     int      `json:"victim_char_id"`
 	VictimUsername   string   `json:"victim_username"`
 	VictimCharName   string   `json:"victim_char_name"`
 	VictimDead       bool     `json:"victim_dead"`
+	VictimPetDead    bool     `json:"victim_pet_dead"`
+	ReviveTarget     string   `json:"revive_target"`
 	VictimX          int      `json:"victim_x"`
 	VictimY          int      `json:"victim_y"`
 	ReviveAssigneeID string   `json:"revive_assignee_id"`
@@ -218,14 +227,17 @@ func (h *Hub) SendUpdateConfig(accountID string, cfg model.AppSettings, acc mode
 		"role":                model.NormalizeRole(acc.Role),
 		"target_map":          effMap,
 		"target_zone":         cfg.TargetZone,
+		"auto_mob_spot":       cfg.AutoMobSpot,
 		"kep_x":               cfg.KepX,
 		"kep_y":               cfg.KepY,
 		"kep_anti_afk":        cfg.KepAntiAfkMode,
 		"kep_auto_bean":       cfg.KepAutoEatBean,
 		"kep_ask_bean":        cfg.KepAutoAskClanBean,
 		"kep_use_yardat":      cfg.KepUseYardat,
+		"kep_use_invisible":   cfg.KepUseInvisible,
 		"kep_fast_future":     cfg.KepFastFuture,
 		"victim_mode":         cfg.VictimMode,
+		"revive_target":       cfg.ReviveTarget,
 		"victim_x":            cfg.VictimX,
 		"victim_y":            cfg.VictimY,
 		"victim_hug_mob":      cfg.VictimHugMobIfIdle,
@@ -259,12 +271,16 @@ func (h *Hub) SendSyncParty(accountID string, p PartySyncPayload) bool {
 		"anchor_char_name":   p.AnchorCharName,
 		"anchor_map_id":      p.AnchorMapID,
 		"anchor_zone_id":     p.AnchorZoneID,
+		"anchor_ready":       p.AnchorReady,
+		"has_active_kep":     p.HasActiveKep,
 		"kep_char_ids":       p.KepCharIDs,
 		"ready_kep_count":    p.ReadyKepCount,
 		"victim_char_id":     p.VictimCharID,
 		"victim_username":    p.VictimUsername,
 		"victim_char_name":   p.VictimCharName,
 		"victim_dead":        p.VictimDead,
+		"victim_pet_dead":    p.VictimPetDead,
+		"revive_target":      p.ReviveTarget,
 		"victim_x":           p.VictimX,
 		"victim_y":           p.VictimY,
 		"revive_assignee_id": p.ReviveAssigneeID,
@@ -363,7 +379,7 @@ func (h *Hub) handleConn(conn net.Conn) {
 					h.SendAuthInit(msg.AccountID, pwd)
 				}
 			}
-			if h.cb.OnHello != nil {
+			if h.cb.OnHello != nil && prev != sess {
 				h.cb.OnHello(msg.AccountID, msg.PID)
 			}
 		case "telemetry":

@@ -46,6 +46,11 @@ public struct PowerDropTelemetry
     public long Potential;
     public bool HasYardat;
     public bool WearingYardat;
+    public bool WearingInvisible;
+    public bool SpotReady;
+    public bool PetDead;
+    public long PetHP;
+    public long PetPower;
     public double GameSpeed;
     public long CurrentPower;
     public long InitialPower;
@@ -200,6 +205,11 @@ public sealed class PowerDropBridge
             w.WriteNumber("potential", t.Potential);
             w.WriteBoolean("has_yardat", t.HasYardat);
             w.WriteBoolean("wearing_yardat", t.WearingYardat);
+            w.WriteBoolean("wearing_invisible", t.WearingInvisible);
+            w.WriteBoolean("spot_ready", t.SpotReady);
+            w.WriteBoolean("pet_dead", t.PetDead);
+            w.WriteNumber("pet_hp", t.PetHP);
+            w.WriteNumber("pet_power", t.PetPower);
             w.WriteNumber("game_speed", t.GameSpeed);
             w.WriteNumber("current_power", t.CurrentPower);
             w.WriteNumber("initial_power", t.InitialPower);

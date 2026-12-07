@@ -72,6 +72,11 @@
               <option value="kep_revive">1. Giảm bằng Namek HS</option>
               <option value="home_tele">2. Giảm bằng Yardat (1 HP)</option>
             </select>
+            <select id="qReviveTarget" class="spot-mode" title="Mục tiêu Namek hồi sinh (khi chọn chế độ 1)">
+              <option value="char">HS: Acc Giảm</option>
+              <option value="pet">HS: Đệ tử</option>
+              <option value="both">HS: Chủ + Đệ</option>
+            </select>
             <button class="btn btn-mini btn-teal" id="btnApplyMapZone">Áp dụng</button>
           </div>
           <div class="spot-group">
@@ -259,6 +264,8 @@
             </select>
           </div>
           <div class="chk-grid">
+            <label><input type="checkbox" id="sAutoMobSpot" /> Tự tìm vị trí giữa 2 con quái (bỏ tích để khóa theo tọa độ X,Y)</label>
+            <label><input type="checkbox" id="sKepInvisible" /> Tự mặc cải trang Vô Hình (ID 449) tại khu &amp; đứng yên giữ tàng hình</label>
             <label><input type="checkbox" id="sKepAutoBean" /> Tự ăn đậu khi HP/KI &lt; 25% &amp; hồi phục tại nhà</label>
             <label><input type="checkbox" id="sKepAskBean" /> Tự xin đậu bang định kỳ khi Acc Kẹp còn ≤ 2 đậu</label>
             <label><input type="checkbox" id="sBossDodge" /> Tự né Boss / PK thù địch tại khu cố định (tạm sang khu khác 40s rồi quay lại)</label>
@@ -275,6 +282,12 @@
             <select id="sVictimMode" class="span3">
               <option value="kep_revive">1. Giảm bằng Namek hồi sinh (chết nằm im tại chỗ)</option>
               <option value="home_tele">2. Giảm bằng Yardat (về nhà giữ 1 HP, không ăn đùi gà → tele lại)</option>
+            </select>
+            <label>Mục tiêu Namek HS</label>
+            <select id="sReviveTarget" class="span3">
+              <option value="char">Chỉ buff HS cho Acc Giảm SM (Chủ)</option>
+              <option value="pet">Chỉ buff HS cho Đệ tử của Acc Giảm SM (tự chỉnh Đi theo)</option>
+              <option value="both">Buff HS cho cả Chủ lẫn Đệ tử</option>
             </select>
             <label>Mốc SM dừng chung</label><input id="sTargetPower" type="text" placeholder="0 = giảm liên tục" />
             <label>Tọa độ đứng (X, Y)</label>

@@ -41,6 +41,8 @@ public sealed class Win32Host
 	private bool textInputRectSet;
 	private int textInputX, textInputY, textInputW, textInputH;
 	private int clientW, clientH;
+	public int ClientWidth => clientW;
+	public int ClientHeight => clientH;
 	private bool mouseDown;
 	private int mouseX, mouseY;
 	private bool pointerMoved = true;
@@ -456,8 +458,8 @@ public sealed class Win32Host
 
     public void ResizeWindow(int w, int h)
     {
-        w = System.Math.Clamp(w, 280, 1600);
-        h = System.Math.Clamp(h, 180, 1000);
+        w = System.Math.Clamp(w, 120, 1920);
+        h = System.Math.Clamp(h, 90, 1080);
         if (window == IntPtr.Zero || (w == clientW && h == clientH)) return;
         RECT rect = new RECT { left = 0, top = 0, right = w, bottom = h };
         AdjustWindowRectEx(ref rect, WindowStyle, false, 0);

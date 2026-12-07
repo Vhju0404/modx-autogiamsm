@@ -242,6 +242,40 @@ fn dispatch_inner(
                 }
             }
         }
+        -107 => {
+            let sub = rd.read_i8()?;
+            match sub {
+                0 => {
+                    st.have_pet = false;
+                }
+                1 => {
+                    st.have_pet = true;
+                }
+                2 => {
+                    st.have_pet = true;
+                    let _ = (|| -> io::Result<()> {
+                        let _head = rd.read_i16()?;
+                        let _body = read_item_array(&mut rd)?;
+                        let _hp = rd.read_i64()?;
+                        let _hp_full = rd.read_i64()?;
+                        let _mp = rd.read_i64()?;
+                        let _mp_full = rd.read_i64()?;
+                        let _dam = rd.read_i64()?;
+                        let _name = rd.read_utf()?;
+                        let _lvl = rd.read_utf()?;
+                        let pow = rd.read_i64()?;
+                        let _tn = rd.read_i64()?;
+                        let pstat = rd.read_i8()?;
+                        if pow > 0 {
+                            st.pet_power = pow;
+                        }
+                        st.pet_status = pstat;
+                        Ok(())
+                    })();
+                }
+                _ => {}
+            }
+        }
         -106 => {
             let icon_id = rd.read_i16()?;
             let secs = rd.read_i16()? as i64;
@@ -259,9 +293,13 @@ fn dispatch_inner(
             }
         }
         -105 => {
-            let _max_time = rd.read_i16()?;
+            let max_time = rd.read_i16()?;
             let _t_type = rd.read_i8()?;
+            let wait_ms = (max_time.clamp(1, 120) as i64) * 1000 + 400;
             st.transport_pending = true;
+            st.transport_sent = false;
+            st.transport_ready_at_ms = now_ms + wait_ms;
+            st.transport_expire_at_ms = now_ms + wait_ms + 18_000;
         }
         -103 => {
             let act = rd.read_i8()?;
@@ -270,8 +308,20 @@ fn dispatch_inner(
                 let flg = rd.read_i8()?;
                 if cid == st.char_id {
                     st.c_flag = flg;
+                } else if let Some(c) = st.others.iter_mut().find(|o| o.char_id == cid) {
+                    c.c_flag = flg;
                 }
             }
+        }
+        -91 => {
+            let n = rd.read_u8()? as usize;
+            let mut entries = Vec::with_capacity(n);
+            for _ in 0..n {
+                let m = rd.read_utf()?;
+                let p = rd.read_utf()?;
+                entries.push((m, p));
+            }
+            st.capsule_maps = Some(entries);
         }
         7 => {
             let sale_type = rd.read_i8()?;
@@ -329,6 +379,7 @@ fn dispatch_inner(
             st.cx_send = rx;
             st.cy_send = ry;
             st.reset_point_count += 1;
+            st.last_reset_point_ms = now_ms;
         }
         38 => {
             let npc_id = rd.read_i16()?;
@@ -524,6 +575,28 @@ fn dispatch_inner(
             st.hp = (st.hp - dmg_hp).max(0);
             st.mp = (st.mp - dmg_mp).max(0);
         }
+        -10 => {
+            let _idx = rd.read_u8()?;
+            let cid = rd.read_i32()?;
+            let new_hp = rd.read_i64()?;
+            let _new_mp = rd.read_i64().ok();
+            if let Some(c) = st.others.iter_mut().find(|o| o.char_id == cid) {
+                c.hp = new_hp.max(0);
+                c.is_die = new_hp <= 0;
+            }
+        }
+        -8 => {
+            let cid = rd.read_i32()?;
+            let _cpk = rd.read_i8()?;
+            let dx = rd.read_i16()?;
+            let dy = rd.read_i16()?;
+            if let Some(c) = st.others.iter_mut().find(|o| o.char_id == cid) {
+                c.hp = 0;
+                c.is_die = true;
+                c.x = dx;
+                c.y = dy;
+            }
+        }
         68 => {
             let imid = rd.read_i16()?;
             let tid = rd.read_i16()?;
@@ -581,14 +654,26 @@ fn dispatch_inner(
                 }
             } else if let Some(c) = st.others.iter_mut().find(|c| c.char_id == cid) {
                 c.hp = hp;
-                if hp <= 0 {
-                    c.is_die = true;
-                }
+                c.is_die = hp <= 0;
             }
         }
         -17 => {
             st.is_die = true;
             st.hp = 0;
+            if let Ok(_cpk) = rd.read_i8() {
+                if let (Ok(dx), Ok(dy)) = (rd.read_i16(), rd.read_i16()) {
+                    st.cx = dx;
+                    st.cy = dy;
+                    st.cx_send = dx;
+                    st.cy_send = dy;
+                }
+                if let Ok(pow) = rd.read_i64() {
+                    if pow > 0 {
+                        st.power = pow;
+                        st.last_power_seen = pow;
+                    }
+                }
+            }
         }
         -16 => st.is_die = false,
         6 => {

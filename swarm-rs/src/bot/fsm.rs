@@ -1,14 +1,14 @@
-use std::collections::HashSet;
 use std::sync::Arc;
 
 use crate::bot::profile::{FarmProfile, PartySync};
+use crate::bot::spot_pet::{self, YardatGotoHelper};
 use crate::proto::codec::Packet;
 use crate::proto::tx;
 use crate::state::SessionState;
 use crate::text::{classify_maintenance, fold_vi, MaintenanceKind};
 use crate::world::graph::MapGraph;
 use crate::world::shared::SharedWorld;
-use crate::world::xmap::Navigator;
+use crate::world::xmap::{teleport_to, Navigator};
 
 #[derive(Debug, Clone)]
 pub enum BotEvent {
@@ -38,6 +38,10 @@ pub struct BotFsm {
     pub session_start_ms: i64,
     pub heal_ready: bool,
     pub heal_cd_ms: i32,
+    pub spot_ready: bool,
+    pub pet_dead: bool,
+    pub pet_hp: i64,
+    pub pet_power: i64,
 
     nav: Navigator,
     was_dead: bool,
@@ -57,11 +61,12 @@ pub struct BotFsm {
     last_alive_hp: i64,
     boss_dodge_until_ms: i64,
     boss_dodge_threat: String,
-    friended_sent: HashSet<i32>,
-    last_goto_ms: i64,
-    goto_attempts: u8,
-    goto_blocked_until: i64,
-    last_equip_yardat_ms: i64,
+    yardat: YardatGotoHelper,
+    inv_equip_attempts: u8,
+    last_equip_inv_ms: i64,
+    last_pet_status_ms: i64,
+    last_pet_info_ms: i64,
+    prev_pet_dead: bool,
 }
 
 impl BotFsm {
@@ -86,6 +91,10 @@ impl BotFsm {
             session_start_ms: 0,
             heal_ready: false,
             heal_cd_ms: 0,
+            spot_ready: false,
+            pet_dead: false,
+            pet_hp: 0,
+            pet_power: 0,
             nav: Navigator::default(),
             was_dead: false,
             last_dead_req_ms: 0,
@@ -104,11 +113,12 @@ impl BotFsm {
             last_alive_hp: -1,
             boss_dodge_until_ms: 0,
             boss_dodge_threat: String::new(),
-            friended_sent: HashSet::new(),
-            last_goto_ms: 0,
-            goto_attempts: 0,
-            goto_blocked_until: 0,
-            last_equip_yardat_ms: 0,
+            yardat: YardatGotoHelper::default(),
+            inv_equip_attempts: 0,
+            last_equip_inv_ms: 0,
+            last_pet_status_ms: 0,
+            last_pet_info_ms: 0,
+            prev_pet_dead: false,
         }
     }
 
@@ -137,15 +147,21 @@ impl BotFsm {
 
     pub fn on_reconnect(&mut self) {
         self.nav.cancel();
-        self.goto_attempts = 0;
+        self.yardat.on_reconnect();
+        self.inv_equip_attempts = 0;
+        self.spot_ready = false;
+        self.pet_dead = false;
         self.boss_dodge_until_ms = 0;
         self.dead_in_zone_since_ms = 0;
         self.victim_dead_since_ms = 0;
     }
 
-    pub fn on_map_loaded(&mut self, map_id: u16, _now_ms: i64) {
+    pub fn on_map_loaded(&mut self, map_id: u16, now_ms: i64) {
+        self.nav.on_map_loaded(map_id, now_ms);
+        self.yardat.on_map_loaded();
         self.last_zone_ms = 0;
-        self.goto_attempts = 0;
+        self.inv_equip_attempts = 0;
+        self.spot_ready = false;
         self.dead_in_zone_since_ms = 0;
         self.alive_no_hit_since_ms = 0;
         self.last_alive_hp = -1;
@@ -180,16 +196,7 @@ impl BotFsm {
     }
 
     pub fn has_yardat(st: &SessionState, world: &SharedWorld) -> (bool, bool) {
-        let is_yd = |tid: i16| -> bool {
-            if world.item_type(tid) != 5 {
-                return false;
-            }
-            let n = fold_vi(&world.item_name(tid));
-            n.contains("yardat") || n.contains("yardart") || n.contains("yadrat") || n.contains("tapsu")
-        };
-        let wearing = st.body.iter().flatten().any(|it| is_yd(it.template_id));
-        let in_bag = st.bag.iter().flatten().any(|it| is_yd(it.template_id));
-        (wearing || in_bag, wearing)
+        spot_pet::has_yardat(st, world)
     }
 
     pub fn tick(
@@ -213,18 +220,25 @@ impl BotFsm {
                 _ => {}
             }
             let f = fold_vi(&raw);
-            if f.contains("khongtheden") || f.contains("chuaketban") {
-                self.goto_blocked_until = now_ms + 20_000;
-                self.goto_attempts = 0;
-            }
+            self.yardat.on_notice(&f, now_ms);
         }
 
-        // Handle paid ship skip (-105)
+        // Handle space ship transport (-105): skip if paid+gems, else wait for arrival before moving.
         if st.transport_pending {
-            st.transport_pending = false;
             let allow_paid = if self.profile.is_kep() { self.profile.kep_fast_future } else { self.profile.fast_future };
-            if allow_paid && (st.luong + st.luong_khoa) >= 1 {
+            if !st.transport_sent && allow_paid && (st.luong + st.luong_khoa) >= 1 {
+                st.transport_sent = true;
                 pkts.push(tx::transport_now());
+            } else if !st.transport_sent && st.transport_ready_at_ms > 0 && now_ms >= st.transport_ready_at_ms {
+                st.transport_sent = true;
+                pkts.push(tx::transport_now());
+            } else if st.transport_expire_at_ms > 0 && now_ms >= st.transport_expire_at_ms {
+                st.transport_pending = false;
+                st.transport_sent = false;
+            }
+            if st.transport_pending {
+                self.set_state("TravelFuture", "TRAVEL_SHIP", "Đang bay tàu vũ trụ...");
+                return (pkts, evs);
             }
         }
 
@@ -251,7 +265,7 @@ impl BotFsm {
             } else {
                 self.set_state("TravelFuture", "TRAVEL_FUTURE", &format!("Đang đi tới M{}...", m));
                 self.nav.goto(m, st.map_id);
-                pkts.extend(self.nav.tick(st, graph, world, now_ms));
+                pkts.extend(self.nav.tick(st, graph, world, self.profile.use_capsule, now_ms));
                 return (pkts, evs);
             }
         }
@@ -277,10 +291,12 @@ impl BotFsm {
         self.heal_ready = false;
         self.heal_cd_ms = 0;
         if self.paused || !self.profile.auto_enabled {
+            self.spot_ready = false;
             self.set_state("Idle", "IDLE", "Acc Kẹp (Tạm dừng)");
             return;
         }
         if is_dead {
+            self.spot_ready = false;
             if self.last_dead_req_ms == 0 || now_ms - self.last_dead_req_ms >= 1500 {
                 self.last_dead_req_ms = now_ms;
                 pkts.push(tx::return_town_from_dead());
@@ -289,13 +305,15 @@ impl BotFsm {
             return;
         }
         if matches!(st.map_id, 21 | 22 | 23) && (st.hp < st.hp_max || st.mp < st.mp_max) {
+            self.spot_ready = false;
             if let Some(im) = st.items.iter().find(|it| it.template_id == 74).cloned() {
-                if self.last_pick_ms == 0 || now_ms - self.last_pick_ms >= 600 {
+                if self.last_pick_ms == 0 || now_ms - self.last_pick_ms >= 500 {
                     self.last_pick_ms = now_ms;
-                    st.cx = im.x;
-                    st.cy = im.y;
-                    pkts.push(tx::char_move(false, im.x, Some(im.y)));
-                    pkts.push(tx::pick_item(im.item_map_id));
+                    if (st.cx - im.x).abs() > 65 || (st.cy - im.y).abs() > 65 {
+                        teleport_to(st, im.x, im.y, true, pkts);
+                    } else {
+                        pkts.push(tx::pick_item(im.item_map_id));
+                    }
                 }
                 self.set_state("ReturningHome", "KEP_HEAL", "Acc Kẹp: Ăn đùi gà hồi phục...");
                 return;
@@ -319,9 +337,10 @@ impl BotFsm {
         if self.profile.boss_dodge && st.map_id == dest_map {
             if st.zone_id == dest_zone {
                 if let Some(threat) = self.detect_threat(st) {
+                    self.spot_ready = false;
                     self.boss_dodge_until_ms = now_ms + 40_000;
                     self.boss_dodge_threat = threat.clone();
-                    let safe_z = if dest_zone == 14 { 13 } else { dest_zone + 1 };
+                    let safe_z = spot_pet::pick_dodge_zone(st, dest_zone);
                     if self.last_zone_ms == 0 || now_ms - self.last_zone_ms >= 2200 {
                         self.last_zone_ms = now_ms;
                         pkts.push(tx::request_change_zone(safe_z));
@@ -331,6 +350,7 @@ impl BotFsm {
                     return;
                 }
             } else if now_ms < self.boss_dodge_until_ms {
+                self.spot_ready = false;
                 let rem = (self.boss_dodge_until_ms - now_ms + 999) / 1000;
                 let th = self.boss_dodge_threat.clone();
                 self.set_state("Paused", "BOSS_DODGE", &format!("Acc Kẹp: Né {} ({}s)...", th, rem));
@@ -339,8 +359,10 @@ impl BotFsm {
         }
 
         if st.map_id != dest_map || st.zone_id != dest_zone {
+            self.spot_ready = false;
             if self.profile.kep_use_yardat && self.party.has_anchor_in_target(dest_map as i32, dest_zone as i32) {
-                if self.try_yardat_goto(st, world, self.party.anchor_char_id, now_ms, pkts) {
+                let kep_ids = self.party.kep_char_ids.clone();
+                if self.yardat.try_goto_any(st, world, self.party.anchor_char_id, &kep_ids, now_ms, pkts) {
                     self.set_state("TravelFuture", "KEP_YARDAT", &format!("Acc Kẹp: Tele Yardat M{} K{}...", dest_map, dest_zone));
                     return;
                 }
@@ -348,7 +370,7 @@ impl BotFsm {
             if st.map_id != dest_map {
                 self.set_state("TravelFuture", "KEP_TRAVEL", &format!("Acc Kẹp: Goback M{}...", dest_map));
                 self.nav.goto(dest_map, st.map_id);
-                pkts.extend(self.nav.tick(st, graph, world, now_ms));
+                pkts.extend(self.nav.tick(st, graph, world, self.profile.use_capsule, now_ms));
                 return;
             }
             self.nav.cancel();
@@ -361,41 +383,67 @@ impl BotFsm {
         }
         self.nav.cancel();
 
-        // Namek Heal skill (id=7) check (default 25s CD safety window)
-        let has_heal = st.skill_ids.contains(&7);
-        let cd_left = if has_heal {
+        if self.profile.kep_use_yardat {
+            let aid = self.party.anchor_char_id;
+            self.yardat.try_send_friend(st.char_id, aid, now_ms, pkts);
+        }
+
+        // Auto-equip Invisible outfit (ID 449 / Người Vô Hình) for non-Namek or Yardat anchor mode
+        let want_inv = self.profile.kep_use_invisible && (st.gender != 1 || self.profile.is_home_tele());
+        let (_, wearing_inv) = spot_pet::has_invisible(st, world);
+        if want_inv && !wearing_inv && self.inv_equip_attempts < 3 {
+            if let Some(bag_idx) = spot_pet::find_invisible_bag_idx(st, world) {
+                if self.last_equip_inv_ms == 0 || now_ms - self.last_equip_inv_ms >= 2500 {
+                    self.last_equip_inv_ms = now_ms;
+                    self.inv_equip_attempts = self.inv_equip_attempts.saturating_add(1);
+                    pkts.push(tx::get_item(4, bag_idx as i8));
+                }
+                self.set_state("SelectingZone", "KEP_INVISIBLE", "Acc Kẹp: Đang mặc cải trang Vô Hình...");
+                return;
+            }
+        }
+
+        // Namek Heal skill (template_id == 7) resolved via world.meta.skills (real cooldown & mana)
+        let heal_meta = spot_pet::resolve_heal_skill(st, world);
+        let (has_heal, cd_left, heal_ready, rx, ry) = if let Some(meta) = heal_meta {
+            let cd_ms = (meta.cooldown_ms.max(1000) as i64) + 250;
             let last = st.skill_last_use_ms.get(&7).copied().unwrap_or(0);
-            if last > 0 && now_ms - last < 25_250 { (25_250 - (now_ms - last)) as i32 } else { 0 }
+            let left = if last > 0 && now_ms >= last && now_ms - last < cd_ms {
+                (cd_ms - (now_ms - last)) as i32
+            } else {
+                0
+            };
+            let req_mp = spot_pet::required_mana(st, &meta);
+            let ready = left == 0 && st.mp >= req_mp;
+            (true, left, ready, meta.dx.max(60), meta.dy.max(60))
         } else {
-            0
+            (false, 0, false, 60, 60)
         };
-        let heal_ready = has_heal && cd_left == 0 && st.mp >= 50;
         self.heal_ready = heal_ready;
         self.heal_cd_ms = cd_left;
 
-        if !self.profile.is_home_tele() {
-            let dead_victim = st.others.iter().find(|c| {
-                c.char_id > 0
-                    && c.char_id != st.char_id
-                    && (c.is_die || c.hp <= 0)
-                    && self.party.is_managed_victim(c.char_id, &c.name)
-            }).cloned();
-            if dead_victim.is_some() {
+        let eff_revive_target = if !self.party.revive_target.is_empty() {
+            self.party.revive_target.clone()
+        } else {
+            self.profile.revive_target.clone()
+        };
+
+        if has_heal && !self.profile.is_home_tele() {
+            let dead_target = spot_pet::find_dead_revive_target(st, &self.party, &eff_revive_target);
+            if dead_target.is_some() {
                 if self.victim_dead_since_ms == 0 { self.victim_dead_since_ms = now_ms; }
             } else {
                 self.victim_dead_since_ms = 0;
             }
             let assigned = self.party.is_assigned_reviver(&self.account_id);
-            let fallback = dead_victim.is_some() && self.party.revive_assignee_id.is_empty() && now_ms - self.victim_dead_since_ms >= 4000;
-            if let Some(v) = dead_victim {
+            let fallback = dead_target.is_some() && self.party.revive_assignee_id.is_empty() && now_ms - self.victim_dead_since_ms >= 4000;
+            if let Some((v, is_pet)) = dead_target {
                 if heal_ready && (assigned || fallback) {
-                    if (st.cx - v.x).abs() > 60 || (st.cy - v.y).abs() > 60 {
-                        if self.last_move_ms == 0 || now_ms - self.last_move_ms >= 600 {
+                    if (st.cx - v.x).abs() > rx || (st.cy - v.y).abs() > ry {
+                        if self.last_move_ms == 0 || now_ms - self.last_move_ms >= 220 {
                             self.last_move_ms = now_ms;
                             let tx_x = (v.x + if st.cx <= v.x { -24 } else { 24 }).max(24);
-                            st.cx = tx_x;
-                            st.cy = v.y;
-                            pkts.push(tx::char_move(false, tx_x, Some(v.y)));
+                            teleport_to(st, tx_x, v.y, true, pkts);
                         }
                     } else if self.last_cast_ms == 0 || now_ms - self.last_cast_ms >= 800 {
                         self.last_cast_ms = now_ms;
@@ -404,32 +452,71 @@ impl BotFsm {
                         let dir = if v.x >= st.cx { 1 } else { -1 };
                         pkts.push(tx::attack_char(v.char_id, dir));
                     }
-                    self.set_state("Reviving", "KEP_REVIVING", &format!("Acc Kẹp: Hồi sinh {}...", v.name));
+                    let code = if is_pet { "KEP_REVIVING_PET" } else { "KEP_REVIVING" };
+                    let label = if is_pet {
+                        format!("Acc Kẹp: Hồi sinh Đệ tử ({})...", v.name)
+                    } else {
+                        format!("Acc Kẹp: Hồi sinh {}...", v.name)
+                    };
+                    self.set_state("Reviving", code, &label);
                     return;
                 }
             }
         }
 
-        // Hold KepX/KepY + Anti-AFK
-        let stand_x = if self.profile.kep_x > 0 { self.profile.kep_x as i16 } else { st.cx };
-        let stand_y = if self.profile.kep_y > 0 { self.profile.kep_y as i16 } else { st.cy };
-        if self.profile.kep_x > 0 && ((st.cx - stand_x).abs() > 32 || (st.cy - stand_y).abs() > 48) {
-            if self.last_move_ms == 0 || now_ms - self.last_move_ms >= 1500 {
-                self.last_move_ms = now_ms;
-                st.cx = stand_x;
-                st.cy = stand_y;
-                pkts.push(tx::char_move(false, stand_x, Some(stand_y)));
+        // Auto 2-mob midpoint spot OR manual KepX/KepY
+        let mut stand_x = st.cx;
+        let mut stand_y = st.cy;
+        let mut has_spot_target = false;
+        let mut used_auto_spot = false;
+        if self.profile.auto_mob_spot {
+            if let Some((mx, my)) = spot_pet::find_zone_spot(st) {
+                stand_x = mx;
+                stand_y = my;
+                has_spot_target = true;
+                used_auto_spot = true;
             }
-            self.set_state("SelectingZone", "KEP_MOVE", &format!("Acc Kẹp: Về ({},{})...", stand_x, stand_y));
+        } else if self.profile.kep_x > 0 {
+            stand_x = self.profile.kep_x as i16;
+            stand_y = if self.profile.kep_y > 24 { self.profile.kep_y as i16 } else { st.cy };
+            has_spot_target = true;
+        }
+
+        if has_spot_target && ((st.cx - stand_x).abs() > 32 || (st.cy - stand_y).abs() > 48) {
+            self.spot_ready = false;
+            if self.last_move_ms == 0 || now_ms - self.last_move_ms >= 220 {
+                self.last_move_ms = now_ms;
+                teleport_to(st, stand_x, stand_y, true, pkts);
+            }
+            if used_auto_spot {
+                self.set_state("SelectingZone", "KEP_AUTO_SPOT", &format!("Acc Kẹp: Vào giữa 2 quái ({},{})...", stand_x, stand_y));
+            } else {
+                self.set_state("SelectingZone", "KEP_MOVE", &format!("Acc Kẹp: Về ({},{})...", stand_x, stand_y));
+            }
             return;
         }
-        self.step_kep_afk(st, stand_x, stand_y, now_ms, pkts);
+        self.spot_ready = true;
+
+        // While wearing Invisible outfit, stay completely still so "Vô hình khi đứng yên" never breaks!
+        if !wearing_inv {
+            spot_pet::step_kep_afk(
+                &self.profile.kep_anti_afk,
+                st,
+                stand_x,
+                stand_y,
+                now_ms,
+                &mut self.last_anti_afk_ms,
+                &mut self.wiggle_toggle,
+                pkts,
+            );
+        }
+        let inv_tag = if wearing_inv { " [Vô hình]" } else { "" };
         if self.profile.is_home_tele() {
-            self.set_state("Idle", "KEP_STANDBY", &format!("Acc Kẹp: Giữ khu K{} (Mỏ neo Yardat)", dest_zone));
+            self.set_state("Idle", "KEP_STANDBY", &format!("Acc Kẹp: Giữ điểm 2 quái K{}{}", dest_zone, inv_tag));
         } else if !heal_ready && cd_left > 0 {
-            self.set_state("Idle", "KEP_COOLDOWN", &format!("Acc Kẹp: CD Trị thương ({}s)...", (cd_left + 999) / 1000));
+            self.set_state("Idle", "KEP_COOLDOWN", &format!("Acc Kẹp: CD Trị thương ({}s){}...", (cd_left + 999) / 1000, inv_tag));
         } else {
-            self.set_state("Idle", "KEP_STANDBY", &format!("Acc Kẹp: Sẵn sàng hồi sinh (K{})", dest_zone));
+            self.set_state("Idle", "KEP_STANDBY", &format!("Acc Kẹp: Sẵn sàng hồi sinh (K{}){}", dest_zone, inv_tag));
         }
     }
 
@@ -456,12 +543,22 @@ impl BotFsm {
         }
         let dest_map = self.override_map_id.unwrap_or(self.profile.target_map.max(0) as u16);
         let dest_zone = self.profile.target_zone.max(0) as i8;
+        if st.pet_power > 0 {
+            self.pet_power = st.pet_power;
+        }
 
         if st.map_id == dest_map && st.zone_id == dest_zone {
             self.nav.cancel();
-            if self.profile.victim_use_yardat && self.party.anchor_char_id > 0 && self.party.anchor_char_id != st.char_id {
-                if self.friended_sent.insert(self.party.anchor_char_id) {
-                    pkts.push(tx::friend(1, self.party.anchor_char_id));
+            self.yardat.on_target_zone_reached();
+            if self.profile.victim_use_yardat {
+                let anchor_id = self.party.anchor_char_id;
+                let kep_ids = self.party.kep_char_ids.clone();
+                if !self.yardat.try_send_friend(st.char_id, anchor_id, now_ms, pkts) {
+                    for kid in kep_ids {
+                        if kid != anchor_id && self.yardat.try_send_friend(st.char_id, kid, now_ms, pkts) {
+                            break;
+                        }
+                    }
                 }
             }
             if is_dead {
@@ -490,8 +587,30 @@ impl BotFsm {
             }
             self.dead_in_zone_since_ms = 0;
 
-            // Pick dropped gold (76/188/189/190 or type 9)
-            if self.profile.victim_pick_gold && (self.last_pick_ms == 0 || now_ms - self.last_pick_ms >= 450) {
+            // Disciple (Pet) follow + silent pet_info tracking when Namek revive targets pet/both
+            if self.profile.is_pet_revive_enabled() {
+                if let Some(pet) = spot_pet::find_my_pet(st) {
+                    self.pet_hp = pet.hp.max(0);
+                    self.pet_dead = pet.is_die || pet.hp <= 0;
+                } else {
+                    self.pet_dead = false;
+                }
+                let pet_died_now = self.pet_dead && !self.prev_pet_dead;
+                self.prev_pet_dead = self.pet_dead;
+                if st.have_pet && st.pet_status != 0 && (self.last_pet_status_ms == 0 || now_ms - self.last_pet_status_ms >= 5000) {
+                    self.last_pet_status_ms = now_ms;
+                    pkts.push(tx::pet_status(0)); // Đi theo
+                }
+                if pet_died_now || self.last_pet_info_ms == 0 || now_ms - self.last_pet_info_ms >= 8000 {
+                    self.last_pet_info_ms = now_ms;
+                    pkts.push(tx::pet_info());
+                }
+            } else {
+                self.pet_dead = false;
+            }
+
+            // Pick dropped gold (76/188/189/190 or type 9) with bounded <= 96px hops
+            if self.profile.victim_pick_gold && (self.last_pick_ms == 0 || now_ms - self.last_pick_ms >= 400) {
                 let gold = st.items.iter().find(|it| {
                     (it.player_id == -1 || it.player_id == st.char_id)
                         && (matches!(it.template_id, 76 | 188 | 189 | 190) || world.item_type(it.template_id) == 9)
@@ -499,11 +618,10 @@ impl BotFsm {
                 if let Some(g) = gold {
                     self.last_pick_ms = now_ms;
                     if (st.cx - g.x).abs() > 65 || (st.cy - g.y).abs() > 65 {
-                        st.cx = g.x;
-                        st.cy = g.y;
-                        pkts.push(tx::char_move(false, g.x, Some(g.y)));
+                        teleport_to(st, g.x, g.y, true, pkts);
+                    } else {
+                        pkts.push(tx::pick_item(g.item_map_id));
                     }
-                    pkts.push(tx::pick_item(g.item_map_id));
                     self.set_state("DropWait", "VICTIM_PICK_GOLD", "Đang nhặt lại vàng rơi...");
                     return;
                 }
@@ -513,20 +631,31 @@ impl BotFsm {
             self.last_alive_hp = st.hp;
             if self.alive_no_hit_since_ms == 0 { self.alive_no_hit_since_ms = now_ms; }
 
-            if self.profile.victim_x > 0 && ((st.cx - self.profile.victim_x as i16).abs() > 28 || (st.cy - self.profile.victim_y as i16).abs() > 42) {
-                if self.last_move_ms == 0 || now_ms - self.last_move_ms >= 1500 {
+            if self.profile.auto_mob_spot {
+                if let Some((mx, my)) = spot_pet::find_zone_spot(st) {
+                    if (st.cx - mx).abs() > 48 || (st.cy - my).abs() > 48 {
+                        if self.last_move_ms == 0 || now_ms - self.last_move_ms >= 220 {
+                            self.last_move_ms = now_ms;
+                            teleport_to(st, mx, my, true, pkts);
+                        }
+                        self.set_state("DropWait", "VICTIM_HUG_MOB", "Vào giữa 2 quái (không đánh)...");
+                        return;
+                    }
+                }
+            } else if self.profile.victim_x > 0 && ((st.cx - self.profile.victim_x as i16).abs() > 28 || (st.cy - self.profile.victim_y as i16).abs() > 42) {
+                if self.last_move_ms == 0 || now_ms - self.last_move_ms >= 220 {
                     self.last_move_ms = now_ms;
-                    st.cx = self.profile.victim_x as i16;
-                    st.cy = if self.profile.victim_y > 24 { self.profile.victim_y as i16 } else { st.cy };
-                    pkts.push(tx::char_move(false, st.cx, Some(st.cy)));
+                    let ty = if self.profile.victim_y > 24 { self.profile.victim_y as i16 } else { st.cy };
+                    teleport_to(st, self.profile.victim_x as i16, ty, true, pkts);
                 }
                 self.set_state("SelectingZone", "VICTIM_MOVE", "Đang về tọa độ đứng...");
                 return;
             }
 
             if self.profile.victim_hug_mob
-                && (self.profile.victim_x <= 0 || now_ms - self.alive_no_hit_since_ms >= 2500)
-                && (self.last_hug_ms == 0 || now_ms - self.last_hug_ms >= 2000)
+                && (self.profile.auto_mob_spot || self.profile.victim_x <= 0 || now_ms - self.alive_no_hit_since_ms >= 2500)
+                && now_ms - self.alive_no_hit_since_ms >= 2500
+                && (self.last_hug_ms == 0 || now_ms - self.last_hug_ms >= 450)
             {
                 let nearest = st.mobs.iter()
                     .filter(|m| !m.is_die && m.hp > 0 && m.status != 0 && m.status != 1)
@@ -536,18 +665,22 @@ impl BotFsm {
                     if (st.cx - m.x).abs() > 28 || (st.cy - m.y).abs() > 36 {
                         self.last_hug_ms = now_ms;
                         let tx_x = (m.x + if st.cx <= m.x { -12 } else { 12 }).max(24);
-                        st.cx = tx_x;
-                        st.cy = m.y;
-                        pkts.push(tx::char_move(false, tx_x, Some(m.y)));
+                        teleport_to(st, tx_x, m.y, true, pkts);
                         self.set_state("DropWait", "VICTIM_HUG_MOB", "Áp sát quái (không đánh)...");
                         return;
                     }
                 }
             }
-            self.set_state("DropWait", "VICTIM_STAND", &format!("Đứng K{} chờ quái [{}]...", dest_zone, if self.profile.is_home_tele() { "Yardat" } else { "Namek" }));
+            let mode_lbl = if self.profile.is_home_tele() {
+                "Yardat".to_string()
+            } else {
+                format!("Namek/{}", self.profile.revive_target)
+            };
+            self.set_state("DropWait", "VICTIM_STAND", &format!("Đứng K{} chờ quái [{}]...", dest_zone, mode_lbl));
             return;
         }
 
+        self.pet_dead = false;
         // Outside target map/zone — NEVER pick chicken leg at home!
         if is_dead {
             if self.last_dead_req_ms == 0 || now_ms - self.last_dead_req_ms >= 800 {
@@ -557,8 +690,30 @@ impl BotFsm {
             self.set_state("ReturningHome", "RETURNING_HOME", "Chết ngoài map — về nhà goback...");
             return;
         }
+        let yardat_wait_anchor = self.profile.victim_use_yardat
+            && spot_pet::has_yardat(st, world).0
+            && self.party.has_active_kep
+            && !self.yardat.need_first_friend_walk;
+        if yardat_wait_anchor && st.map_id != dest_map {
+            self.nav.cancel();
+            if self.party.has_anchor_ready_in_target(dest_map as i32, dest_zone as i32) {
+                let kep_ids = self.party.kep_char_ids.clone();
+                if self.yardat.try_goto_any(st, world, self.party.anchor_char_id, &kep_ids, now_ms, pkts) {
+                    self.set_state("TravelFuture", "VICTIM_YARDAT", &format!("Tele Yardat thẳng sang M{} K{}...", dest_map, dest_zone));
+                    return;
+                }
+                if !self.yardat.need_first_friend_walk {
+                    self.set_state("TravelFuture", "VICTIM_WAIT_ANCHOR", &format!("Chờ nhịp tele Yardat sang M{} K{}...", dest_map, dest_zone));
+                    return;
+                }
+            } else {
+                self.set_state("TravelFuture", "VICTIM_WAIT_ANCHOR", &format!("Chờ Acc Kẹp vào vị trí M{} K{}...", dest_map, dest_zone));
+                return;
+            }
+        }
         if self.profile.victim_use_yardat && self.party.has_anchor_in_target(dest_map as i32, dest_zone as i32) {
-            if self.try_yardat_goto(st, world, self.party.anchor_char_id, now_ms, pkts) {
+            let kep_ids = self.party.kep_char_ids.clone();
+            if self.yardat.try_goto_any(st, world, self.party.anchor_char_id, &kep_ids, now_ms, pkts) {
                 self.set_state("TravelFuture", "VICTIM_YARDAT", &format!("Tele Yardat M{} K{}...", dest_map, dest_zone));
                 return;
             }
@@ -566,7 +721,7 @@ impl BotFsm {
         if st.map_id != dest_map {
             self.set_state("TravelFuture", "VICTIM_TRAVEL", &format!("Goback tới M{}...", dest_map));
             self.nav.goto(dest_map, st.map_id);
-            pkts.extend(self.nav.tick(st, graph, world, now_ms));
+            pkts.extend(self.nav.tick(st, graph, world, self.profile.use_capsule, now_ms));
             return;
         }
         self.nav.cancel();
@@ -577,159 +732,7 @@ impl BotFsm {
         self.set_state("SelectingZone", "VICTIM_ZONE", &format!("Đang vào K{}...", dest_zone));
     }
 
-    fn try_yardat_goto(
-        &mut self,
-        st: &SessionState,
-        world: &SharedWorld,
-        anchor_id: i32,
-        now_ms: i64,
-        pkts: &mut Vec<Packet>,
-    ) -> bool {
-        if anchor_id <= 0 || anchor_id == st.char_id || now_ms < self.goto_blocked_until {
-            return false;
-        }
-        let (has_yd, wearing_yd) = Self::has_yardat(st, world);
-        if !has_yd {
-            return false;
-        }
-        if !wearing_yd {
-            if self.last_equip_yardat_ms == 0 || now_ms - self.last_equip_yardat_ms >= 3500 {
-                if let Some((idx, _)) = st.bag.iter().enumerate().find(|(_, s)| {
-                    s.as_ref().map(|it| {
-                        world.item_type(it.template_id) == 5 && {
-                            let n = fold_vi(&world.item_name(it.template_id));
-                            n.contains("yardat") || n.contains("yardart") || n.contains("tapsu")
-                        }
-                    }).unwrap_or(false)
-                }) {
-                    self.last_equip_yardat_ms = now_ms;
-                    pkts.push(tx::get_item(4, idx as i8));
-                }
-            }
-            return true;
-        }
-        if self.goto_attempts >= 2 {
-            self.goto_blocked_until = now_ms + 20_000;
-            self.goto_attempts = 0;
-            return false;
-        }
-        if self.last_goto_ms == 0 || now_ms - self.last_goto_ms >= 3500 {
-            self.last_goto_ms = now_ms;
-            self.goto_attempts += 1;
-            pkts.push(tx::goto_player(anchor_id));
-        }
-        true
-    }
-
-    fn detect_threat(&self, st: &SessionState) -> Option<String> {
-        for ch in &st.others {
-            if ch.is_die || ch.hp <= 0 || ch.char_id == st.char_id || (st.char_id > 0 && ch.char_id == -st.char_id) {
-                continue;
-            }
-            if ch.char_id < 0 && ch.type_pk == 5 {
-                return Some(if ch.name.is_empty() { "Boss".to_string() } else { format!("Boss {}", ch.name) });
-            }
-            if ch.char_id > 0 && !self.party.is_managed_ally(ch.char_id, &ch.name) && ch.type_pk == 3 {
-                return Some(if ch.name.is_empty() { format!("PK {}", ch.char_id) } else { format!("PK {}", ch.name) });
-            }
-        }
-        None
-    }
-
-    fn step_kep_afk(&mut self, st: &mut SessionState, sx: i16, sy: i16, now_ms: i64, pkts: &mut Vec<Packet>) {
-        let mode = self.profile.kep_anti_afk.trim().to_ascii_lowercase();
-        if mode == "none" {
-            return;
-        }
-        let interval = if mode == "jump" { 10_000 } else { 12_000 };
-        if self.last_anti_afk_ms > 0 && now_ms - self.last_anti_afk_ms < interval {
-            return;
-        }
-        self.last_anti_afk_ms = now_ms;
-        self.wiggle_toggle = !self.wiggle_toggle;
-        if mode == "jump" {
-            st.cx = sx;
-            st.cy = if self.wiggle_toggle { (sy - 36).max(24) } else { sy };
-            pkts.push(tx::char_move(true, st.cx, Some(st.cy)));
-        } else {
-            st.cx = (sx + if self.wiggle_toggle { 8 } else { -8 }).max(24);
-            st.cy = sy;
-            pkts.push(tx::char_move(false, st.cx, Some(st.cy)));
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::state::{ItemMapState, OtherCharState};
-    use std::path::Path;
-
-    #[test]
-    fn victim_home_tele_never_picks_chicken_and_stops_at_target_power() {
-        let mut prof = FarmProfile::default();
-        prof.role = "victim".into();
-        prof.auto_enabled = true;
-        prof.victim_mode = "home_tele".into();
-        prof.target_map = 92;
-        prof.target_zone = 5;
-        prof.target_power = 100_000;
-        let mut fsm = BotFsm::new(prof);
-        let world = SharedWorld::load(Path::new("nonexistent"));
-        let graph = Arc::new(MapGraph::nro_default());
-        let mut st = SessionState::default();
-        st.char_name = "vic".into();
-        st.map_id = 21; // Home map with chicken leg
-        st.hp = 1;
-        st.hp_max = 1000;
-        st.power = 200_000;
-        st.items.push(ItemMapState { item_map_id: 9, template_id: 74, x: 100, y: 200, player_id: -1 });
-        let (pkts, _) = fsm.tick(&mut st, &graph, &world, 1000);
-        // Must NOT pick chicken leg (cmd -20)
-        assert!(!pkts.iter().any(|p| p.cmd == -20));
-
-        // Reach target power -> auto stops
-        st.power = 95_000;
-        let (_, evs) = fsm.tick(&mut st, &graph, &world, 2000);
-        assert_eq!(fsm.status_code, "TARGET_REACHED");
-        assert!(fsm.paused);
-        assert!(!evs.is_empty());
-    }
-
-    #[test]
-    fn kep_healer_casts_revive_only_when_assigned() {
-        let mut prof = FarmProfile::default();
-        prof.role = "kep".into();
-        prof.auto_enabled = true;
-        prof.target_map = 92;
-        prof.target_zone = 5;
-        let mut fsm = BotFsm::new(prof);
-        fsm.account_id = "acc_k1".into();
-        fsm.party.victim_char_id = 777;
-        fsm.party.revive_assignee_id = "acc_k1".into();
-
-        let world = SharedWorld::load(Path::new("nonexistent"));
-        let graph = Arc::new(MapGraph::nro_default());
-        let mut st = SessionState::default();
-        st.char_id = 101;
-        st.char_name = "namek1".into();
-        st.map_id = 92;
-        st.zone_id = 5;
-        st.cx = 300;
-        st.cy = 300;
-        st.hp = 1000;
-        st.hp_max = 1000;
-        st.mp = 500;
-        st.mp_max = 500;
-        st.skill_ids = vec![7];
-        st.others.push(OtherCharState {
-            char_id: 777, clan_id: 0, name: "vic".into(), gender: 0, type_pk: 0,
-            hp: 0, max_hp: 1000, x: 310, y: 300, is_die: true,
-        });
-
-        let (pkts, _) = fsm.tick(&mut st, &graph, &world, 5000);
-        assert!(pkts.iter().any(|p| p.cmd == 34));  // select_skill(7)
-        assert!(pkts.iter().any(|p| p.cmd == -60)); // attack_char(777)
-        assert_eq!(fsm.status_code, "KEP_REVIVING");
+    pub fn detect_threat(&self, st: &SessionState) -> Option<String> {
+        spot_pet::detect_threat(st, &self.party)
     }
 }

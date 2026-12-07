@@ -11,6 +11,8 @@ function openSettingsModal(tab = "kep") {
   $("sKepX").value = s.KepX ?? 0;
   $("sKepY").value = s.KepY ?? 0;
   $("sKepAntiAfk").value = s.KepAntiAfkMode || "wiggle";
+  $("sAutoMobSpot").checked = s.AutoMobSpot !== false;
+  $("sKepInvisible").checked = s.KepUseInvisible !== false;
   $("sKepAutoBean").checked = s.KepAutoEatBean !== false;
   $("sKepAskBean").checked = s.KepAutoAskClanBean !== false;
   $("sBossDodge").checked = s.BossDodgeEnabled !== false;
@@ -18,6 +20,7 @@ function openSettingsModal(tab = "kep") {
   $("sKepFastFuture").checked = !!s.KepFastFuture;
 
   $("sVictimMode").value = s.VictimMode || "kep_revive";
+  $("sReviveTarget").value = s.ReviveTarget || "char";
   $("sTargetPower").value = s.TargetPower > 0 ? String(s.TargetPower) : "";
   $("sVicX").value = s.VictimX ?? 0;
   $("sVicY").value = s.VictimY ?? 0;
@@ -92,8 +95,10 @@ function wireSettingsModal() {
     TargetMap: Number($("qMap").value),
     TargetZone: Number($("qZone").value),
     VictimMode: $("qMode").value,
+    ReviveTarget: $("qReviveTarget").value,
   }));
   $("qMode").addEventListener("change", () => savePartialSettings({ VictimMode: $("qMode").value }));
+  $("qReviveTarget").addEventListener("change", () => savePartialSettings({ ReviveTarget: $("qReviveTarget").value }));
   $("btnGetKepCoord").addEventListener("click", () => captureCoords("kep", true));
   $("btnGetVicCoord").addEventListener("click", () => captureCoords("victim", false));
   $("btnModalGetKep").addEventListener("click", () => captureCoords("kep", true));
@@ -121,6 +126,8 @@ function wireSettingsModal() {
         TargetZone: Number($("sTargetZone").value),
         KepX: Number($("sKepX").value),
         KepY: Number($("sKepY").value),
+        AutoMobSpot: $("sAutoMobSpot").checked,
+        KepUseInvisible: $("sKepInvisible").checked,
         KepAntiAfkMode: $("sKepAntiAfk").value,
         KepAutoEatBean: $("sKepAutoBean").checked,
         KepAutoAskClanBean: $("sKepAskBean").checked,
@@ -128,6 +135,7 @@ function wireSettingsModal() {
         KepUseYardat: $("sKepYardat").checked,
         KepFastFuture: $("sKepFastFuture").checked,
         VictimMode: $("sVictimMode").value,
+        ReviveTarget: $("sReviveTarget").value,
         TargetPower: parsePower($("sTargetPower").value),
         VictimX: Number($("sVicX").value),
         VictimY: Number($("sVicY").value),

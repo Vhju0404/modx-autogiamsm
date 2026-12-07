@@ -104,10 +104,15 @@ function renderHeaderAndSpot() {
   if (document.activeElement !== $("qMap")) $("qMap").value = String(mapId);
   if (document.activeElement !== $("qZone")) $("qZone").value = String(zoneId);
   if (document.activeElement !== $("qMode")) $("qMode").value = s.VictimMode || "kep_revive";
+  if ($("qReviveTarget") && document.activeElement !== $("qReviveTarget")) {
+    $("qReviveTarget").value = s.ReviveTarget || "char";
+    $("qReviveTarget").style.display = (s.VictimMode === "home_tele") ? "none" : "";
+  }
   if (document.activeElement !== $("qSpeed")) $("qSpeed").value = String(s.GameSpeed || 2);
 
-  $("lblKepCoord").textContent = s.KepX > 0 ? `(${s.KepX}, ${s.KepY})` : "Chưa đặt";
-  $("lblVicCoord").textContent = s.VictimX > 0 ? `(${s.VictimX}, ${s.VictimY})` : "Chưa đặt";
+  const autoSpot = s.AutoMobSpot !== false;
+  $("lblKepCoord").textContent = autoSpot ? "Giữa 2 quái" : (s.KepX > 0 ? `(${s.KepX}, ${s.KepY})` : "Chưa đặt");
+  $("lblVicCoord").textContent = autoSpot ? "Theo mỏ neo" : (s.VictimX > 0 ? `(${s.VictimX}, ${s.VictimY})` : "Chưa đặt");
 
   const mb = $("maintBanner");
   if (mb) {
@@ -193,9 +198,11 @@ function renderCharStats() {
   const rt = state.runtimes[acc.id] || {};
   const nv = maskVal(rt.char_name || acc.username);
   const yardat = rt.wearing_yardat ? "Đang mặc" : (rt.has_yardat ? "Trong túi" : "Không");
+  const invisTag = rt.wearing_invisible ? `<span class="cs-item cs-ok"><b>Vô hình</b></span>` : "";
+  const petTag = rt.pet_power > 0 ? `<span class="cs-item">Đệ SM: <b>${fmtShort(rt.pet_power)}</b>${rt.pet_dead ? " (Chết)" : ""}</span>` : "";
   const extra = acc.role === "kep"
-    ? `<span class="cs-item ${rt.heal_ready ? "cs-ok" : ""}">Trị thương: <b>${rt.heal_ready ? "Sẵn sàng" : (rt.heal_cd_ms > 0 ? Math.ceil(rt.heal_cd_ms / 1000) + "s" : "-")}</b></span>`
-    : `<span class="cs-item">TĐ: <b>(${rt.pos_x || 0}, ${rt.pos_y || 0})</b></span>`;
+    ? `<span class="cs-item ${rt.heal_ready ? "cs-ok" : ""}">Trị thương: <b>${rt.heal_ready ? "Sẵn sàng" : (rt.heal_cd_ms > 0 ? Math.ceil(rt.heal_cd_ms / 1000) + "s" : "-")}</b></span>${invisTag}`
+    : `<span class="cs-item">TĐ: <b>(${rt.pos_x || 0}, ${rt.pos_y || 0})</b></span>${petTag}`;
 
   bar.innerHTML = `
     <span class="cs-item"><b>${esc(nv)}</b> [${esc(acc.role_display)}]</span>

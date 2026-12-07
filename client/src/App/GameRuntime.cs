@@ -65,7 +65,7 @@ public sealed class GameRuntime
                 bool active = PresentationState.Active;
                 double spd = System.Math.Clamp(ModKit.ModConfig.GameSpeed, 1.0, 4.0);
                 int normalTickMs = System.Math.Max(6, (int)System.Math.Round(NormalTickMilliseconds / spd));
-                int hiddenTickMs = System.Math.Max(14, (int)System.Math.Round(ModKit.ModConfig.EcoHiddenTickMs / System.Math.Min(spd, 2.5)));
+                int hiddenTickMs = System.Math.Clamp((int)System.Math.Round(ModKit.ModConfig.EcoHiddenTickMs / System.Math.Min(spd, 2.5)), 14, 24);
                 int currentTickMs = active ? normalTickMs : hiddenTickMs;
 
                 long now = clock.ElapsedMilliseconds;

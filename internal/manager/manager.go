@@ -108,6 +108,11 @@ func (m *Manager) onSwarmAccountExit(accountID, reason string) {
 	now := time.Now()
 	m.mu.Lock()
 	rt := m.ensureRuntimeLocked(accountID)
+	// Bỏ qua callback thoát trễ từ Rust swarm nếu tài khoản đã chuyển sang chế độ Hiện tab (.NET 10).
+	if rt.RunMode != "headless" && !m.isSwarmPID(rt.PID) {
+		m.mu.Unlock()
+		return
+	}
 	rt.PID = 0
 	rt.HWND = 0
 	rt.InGame = false
@@ -209,8 +214,19 @@ func (m *Manager) startSingle(acc model.Account, cfg model.AppSettings, mode str
 	m.mu.Lock()
 	rt := m.ensureRuntimeLocked(acc.ID)
 	if m.isAccountRunningLocked(acc.ID, rt) {
+		wantSwitch := mode != "" && rt.RunMode != "" && rt.RunMode != mode
 		m.mu.Unlock()
-		return true
+		if !wantSwitch {
+			return true
+		}
+		m.StopAccounts([]string{acc.ID})
+		time.Sleep(3000 * time.Millisecond)
+		m.mu.Lock()
+		rt = m.ensureRuntimeLocked(acc.ID)
+		if m.isAccountRunningLocked(acc.ID, rt) {
+			m.mu.Unlock()
+			return true
+		}
 	}
 	if cfg.MaxTabs > 0 && m.countAliveTabsLocked() >= cfg.MaxTabs {
 		m.mu.Unlock()
@@ -329,6 +345,7 @@ func (m *Manager) StopAccounts(ids []string) int {
 		rt.StatusCode = "STOPPED"
 		rt.Status = "Đã dừng"
 		m.mu.Unlock()
+		m.ClearPendingCaptcha(acc.ID)
 		m.BroadcastPartyForServer(acc.ServerID, true)
 	}
 	m.emit()
@@ -444,6 +461,8 @@ func (m *Manager) onTelemetry(msg hub.TelemetryMsg) {
 		rt.MapID != msg.MapID ||
 		rt.ZoneID != msg.ZoneID ||
 		rt.IsDead != msg.IsDead ||
+		rt.PetDead != msg.PetDead ||
+		rt.SpotReady != msg.SpotReady ||
 		rt.HealReady != msg.HealReady ||
 		(msg.CharID > 0 && rt.CharID != msg.CharID) ||
 		(!acc.IsKep() && (absInt(rt.PosX-msg.PosX) >= 24 || absInt(rt.PosY-msg.PosY) >= 24))
@@ -481,6 +500,15 @@ func (m *Manager) onTelemetry(msg hub.TelemetryMsg) {
 	rt.Potential = msg.Potential
 	rt.HasYardat = msg.HasYardat
 	rt.WearingYardat = msg.WearingYardat
+	rt.WearingInvisible = msg.WearingInvisible
+	rt.SpotReady = msg.SpotReady
+	rt.PetDead = msg.PetDead
+	if msg.PetHP >= 0 {
+		rt.PetHP = msg.PetHP
+	}
+	if msg.PetPower > 0 {
+		rt.PetPower = msg.PetPower
+	}
 	if msg.GameSpeed > 0 {
 		rt.GameSpeed = msg.GameSpeed
 	}
@@ -566,6 +594,7 @@ func (m *Manager) onDisconnect(accountID, reason string) {
 	}
 	delete(m.lastPartySig, accountID)
 	m.mu.Unlock()
+	m.ClearPendingCaptcha(accountID)
 	m.store.AppendLog(acc.Username, "WARN", "Ngắt kết nối IPC ("+reason+")")
 	m.BroadcastPartyForServer(acc.ServerID, true)
 	m.emit()

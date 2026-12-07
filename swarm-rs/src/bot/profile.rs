@@ -10,6 +10,9 @@ pub struct FarmProfile {
 
     pub kep_x: i32,
     pub kep_y: i32,
+    pub auto_mob_spot: bool,
+    pub kep_use_invisible: bool,
+    pub revive_target: String,
     pub kep_anti_afk: String,
     pub kep_auto_bean: bool,
     pub kep_ask_bean: bool,
@@ -43,6 +46,9 @@ impl Default for FarmProfile {
             target_zone: 5,
             kep_x: 0,
             kep_y: 0,
+            auto_mob_spot: true,
+            kep_use_invisible: true,
+            revive_target: "char".to_string(),
             kep_anti_afk: "wiggle".to_string(),
             kep_auto_bean: true,
             kep_ask_bean: true,
@@ -76,6 +82,13 @@ impl FarmProfile {
     pub fn is_home_tele(&self) -> bool {
         self.victim_mode.trim().eq_ignore_ascii_case("home_tele")
     }
+
+    pub fn is_pet_revive_enabled(&self) -> bool {
+        if self.is_home_tele() {
+            return false;
+        }
+        matches!(self.revive_target.trim().to_ascii_lowercase().as_str(), "pet" | "both")
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -86,10 +99,14 @@ pub struct PartySync {
     pub anchor_char_id: i32,
     pub anchor_map_id: i32,
     pub anchor_zone_id: i32,
+    pub anchor_ready: bool,
+    pub has_active_kep: bool,
     pub kep_char_ids: Vec<i32>,
     pub ready_kep_count: i32,
     pub victim_char_id: i32,
     pub victim_dead: bool,
+    pub victim_pet_dead: bool,
+    pub revive_target: String,
     pub victim_x: i32,
     pub victim_y: i32,
     pub revive_assignee_id: String,
@@ -106,6 +123,10 @@ impl PartySync {
 
     pub fn has_anchor_in_target(&self, map_id: i32, zone_id: i32) -> bool {
         self.anchor_char_id > 0 && self.anchor_map_id == map_id && self.anchor_zone_id == zone_id
+    }
+
+    pub fn has_anchor_ready_in_target(&self, map_id: i32, zone_id: i32) -> bool {
+        self.has_anchor_in_target(map_id, zone_id) && self.anchor_ready
     }
 
     pub fn is_managed_victim(&self, char_id: i32, name: &str) -> bool {

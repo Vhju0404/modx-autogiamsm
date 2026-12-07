@@ -149,7 +149,9 @@ async fn run_session_inner(
         let mut last_tick_at = Instant::now();
         let mut last_tele_at = Instant::now();
         let mut last_log_at = Instant::now();
-        let mut captcha_forwarded = false;
+        let mut last_cap_send_ms: i64 = 0;
+        let mut cap_retries: u8 = 0;
+        let mut last_cap_len: usize = 0;
         let mut last_map_id: u16 = u16::MAX;
         let mut world_entered_at: Option<Instant> = None;
 
@@ -178,6 +180,15 @@ async fn run_session_inner(
 
             if let Some(b) = bridge.as_mut() {
                 while let Ok(cmd) = b.in_rx.try_recv() {
+                    if cmd.cmd == "update_config" {
+                        last_cap_send_ms = 0;
+                        cap_retries = 0;
+                    } else if cmd.cmd == "captcha_answer" {
+                        let ans = cmd.data.get("answer").and_then(|v| v.as_str()).unwrap_or("").trim();
+                        if !ans.is_empty() {
+                            last_cap_send_ms = now_ms();
+                        }
+                    }
                     if apply_server_cmd(cmd, &mut fsm, &mut conn, now_ms()).await {
                         conn.shutdown().await;
                         return SessionOutcome::StoppedByControl;
@@ -382,14 +393,27 @@ async fn run_session_inner(
                         continue;
                     }
                     if let Some(cap) = st.captcha.as_ref() {
-                        if !captcha_forwarded {
-                            captcha_forwarded = true;
-                            if let Some(b) = bridge.as_mut() {
-                                b.send_captcha(&cap.png_bytes, &cap.challenge);
+                        if !cap.png_bytes.is_empty() {
+                            let tms = now_ms();
+                            if cap.png_bytes.len() != last_cap_len {
+                                last_cap_len = cap.png_bytes.len();
+                                last_cap_send_ms = 0;
+                                cap_retries = 0;
+                            }
+                            if last_cap_send_ms == 0 || (cap_retries < 6 && tms - last_cap_send_ms >= 8000) {
+                                if last_cap_send_ms > 0 {
+                                    cap_retries = cap_retries.saturating_add(1);
+                                }
+                                last_cap_send_ms = tms;
+                                if let Some(b) = bridge.as_mut() {
+                                    b.send_captcha(&cap.png_bytes, &cap.challenge);
+                                }
                             }
                         }
                     } else {
-                        captcha_forwarded = false;
+                        last_cap_send_ms = 0;
+                        cap_retries = 0;
+                        last_cap_len = 0;
                     }
                     if last_tick_at.elapsed() >= Duration::from_millis(180) {
                         last_tick_at = Instant::now();
